@@ -3,6 +3,7 @@
 
 #include "SFCGAL/detail/algorithm/meshToPolyhedralSurface.h"
 
+#include <CGAL/Dynamic_property_map.h>
 #include <CGAL/Polygon_mesh_processing/compute_normal.h>
 
 #include <algorithm>
@@ -17,7 +18,8 @@ namespace SFCGAL::detail::algorithm {
 /// @{
 /// @privatesection
 
-using VertexIndex = Surface_mesh_3::Vertex_index;
+template <typename MeshType>
+using VertexIndex = typename boost::graph_traits<MeshType>::vertex_descriptor;
 
 /**
  * Checks whether two faces are coplanar within given tolerances.
@@ -34,10 +36,12 @@ using VertexIndex = Surface_mesh_3::Vertex_index;
  *
  * @return true if the two faces are considered coplanar, false otherwise.
  */
+template <typename MeshType>
 static auto
-areCoplanarFaces(const Surface_mesh_3 &mesh, FaceIndex face1, FaceIndex face2,
-                 const Vector_3 &normal1, const Vector_3 &normal2,
-                 const Kernel::FT &epsAngle, const Kernel::FT &epsDist) -> bool
+areCoplanarFaces(const MeshType &mesh, FaceIndex<MeshType> face1,
+                 FaceIndex<MeshType> face2, const Vector_3 &normal1,
+                 const Vector_3 &normal2, const Kernel::FT &epsAngle,
+                 const Kernel::FT &epsDist) -> bool
 {
   // A degenerate face has a null normal, hence no plane: both tests below
   // would then compare 0 to 0 and swallow it into any group.
@@ -62,62 +66,70 @@ areCoplanarFaces(const Surface_mesh_3 &mesh, FaceIndex face1, FaceIndex face2,
 
   // Test if every vertex of face2 lies in the plane of face1:
   //   (n1.(pt - pt0))^2 <= epsDist^2 * |n1|^2
-  const Point_3   &pt0       = mesh.point(mesh.source(mesh.halfedge(face1)));
+  auto          vertexPointMap = get(CGAL::vertex_point, mesh);
+  const Point_3 pt0 = get(vertexPointMap, source(halfedge(face1, mesh), mesh));
   const Kernel::FT maxDistSq = epsDist * epsDist * len1Sq;
-  return std::ranges::all_of(mesh.vertices_around_face(mesh.halfedge(face2)),
-                             [&](VertexIndex vertex) -> bool {
-                               const Point_3   &pt      = mesh.point(vertex);
-                               const Kernel::FT dotProj = normal1 * (pt - pt0);
-                               return dotProj * dotProj <= maxDistSq;
-                             });
+  auto halfedges = CGAL::halfedges_around_face(halfedge(face2, mesh), mesh);
+  return std::all_of(
+      halfedges.begin(), halfedges.end(), [&](auto halfedge) -> auto {
+        const Point_3    pt      = get(vertexPointMap, source(halfedge, mesh));
+        const Kernel::FT dotProj = normal1 * (pt - pt0);
+        return dotProj * dotProj <= maxDistSq;
+      });
 }
 
 /// @} end of private section
 
+template <typename MeshType>
 auto
-groupCoplanarFaces(const Surface_mesh_3 &mesh, const Kernel::FT &epsAngle,
+groupCoplanarFaces(const MeshType &mesh, const Kernel::FT &epsAngle,
                    const Kernel::FT &epsDist)
-    -> std::vector<std::vector<FaceIndex>>
+    -> std::vector<std::vector<FaceIndex<MeshType>>>
 {
-  std::vector<bool>     visited(mesh.num_faces(), false);
-  std::vector<Vector_3> normals(mesh.num_faces(), CGAL::NULL_VECTOR);
+  // A Polyhedron_3 face carries no index, so it cannot key a vector; the
+  // dynamic property map falls back to a hash map only for those meshes.
+  auto visited = get(CGAL::dynamic_face_property_t<bool>(), mesh);
+  auto normals = get(CGAL::dynamic_face_property_t<Vector_3>(), mesh);
 
-  for (FaceIndex face : mesh.faces()) {
-    normals[face] = PMP::compute_face_normal(face, mesh);
+  for (FaceIndex<MeshType> face : faces(mesh)) {
+    put(normals, face, PMP::compute_face_normal(face, mesh));
   }
 
-  std::vector<std::vector<FaceIndex>> result;
+  std::vector<std::vector<FaceIndex<MeshType>>> result;
 
   // Iterate over all faces to look for coplanar components
-  for (const auto &seedFace : mesh.faces()) {
-    if (visited[seedFace]) {
+  for (const auto &seedFace : faces(mesh)) {
+    if (get(visited, seedFace)) {
       continue;
     }
 
-    std::queue<FaceIndex> queue;
+    std::queue<FaceIndex<MeshType>> queue;
     queue.push(seedFace);
-    visited[seedFace] = true;
-    std::vector<FaceIndex> coplanarGroup;
+    put(visited, seedFace, true);
+    std::vector<FaceIndex<MeshType>> coplanarGroup;
 
     // look for connected coplanar faces
     while (!queue.empty()) {
-      FaceIndex currentFace = queue.front();
+      FaceIndex<MeshType> currentFace = queue.front();
       queue.pop();
       coplanarGroup.emplace_back(currentFace);
 
       // Iterate over all neighboring faces
       for (const auto &halfedge :
-           CGAL::halfedges_around_face(mesh.halfedge(currentFace), mesh)) {
-        FaceIndex oppositeFace = mesh.face(mesh.opposite(halfedge));
-        if (oppositeFace == Surface_mesh_3::null_face() ||
-            visited[oppositeFace]) {
+           CGAL::halfedges_around_face(halfedge(currentFace, mesh), mesh)) {
+
+        FaceIndex<MeshType> oppositeFace = face(opposite(halfedge, mesh), mesh);
+
+        if (oppositeFace == boost::graph_traits<MeshType>::null_face() ||
+            get(visited, oppositeFace)) {
           continue;
         }
 
-        if (areCoplanarFaces(mesh, seedFace, oppositeFace, normals[seedFace],
-                             normals[oppositeFace], epsAngle, epsDist)) {
+        if (areCoplanarFaces(mesh, seedFace, oppositeFace,
+                             get(normals, seedFace), get(normals, oppositeFace),
+                             epsAngle, epsDist)) {
           queue.push(oppositeFace);
-          visited[oppositeFace] = true;
+          put(visited, oppositeFace, true);
         }
       }
     }
@@ -128,14 +140,16 @@ groupCoplanarFaces(const Surface_mesh_3 &mesh, const Kernel::FT &epsAngle,
   return result;
 }
 
+template <typename MeshType>
 auto
-createRing(const Surface_mesh_3                            &mesh,
-           const CGAL::Face_filtered_graph<Surface_mesh_3> &filteredMesh,
-           const HalfedgeIndex &ringIdx, const Kernel::Vector_3 &faceNormal,
-           LineString &ring) -> Kernel::FT
+createRing(const MeshType                            &mesh,
+           const CGAL::Face_filtered_graph<MeshType> &filteredMesh,
+           const HalfedgeIndex<MeshType>             &ringIdx,
+           const Kernel::Vector_3 &faceNormal, LineString &ring) -> Kernel::FT
 {
-  for (const VertexIndex vertex : vertices_around_face(ringIdx, filteredMesh)) {
-    ring.addPoint(Point(mesh.point(vertex)));
+  for (const VertexIndex<MeshType> vertex :
+       vertices_around_face(ringIdx, filteredMesh)) {
+    ring.addPoint(Point(get(CGAL::vertex_point, mesh, vertex)));
   }
 
   Vector_3          sum        = CGAL::NULL_VECTOR;
@@ -150,5 +164,43 @@ createRing(const Surface_mesh_3                            &mesh,
 
   return sum * faceNormal;
 }
+
+// Explicit instantiations
+#ifndef DOXYGEN_SHOULD_SKIP_THIS
+template std::vector<
+    std::vector<typename boost::graph_traits<Polyhedron_3>::face_descriptor>>
+groupCoplanarFaces<Polyhedron_3>(const Polyhedron_3 &, const Kernel::FT &,
+                                 const Kernel::FT &);
+
+template std::vector<std::vector<
+    typename boost::graph_traits<detail::MarkedPolyhedron>::face_descriptor>>
+groupCoplanarFaces<detail::MarkedPolyhedron>(const detail::MarkedPolyhedron &,
+                                             const Kernel::FT &,
+                                             const Kernel::FT &);
+
+template std::vector<
+    std::vector<typename boost::graph_traits<Surface_mesh_3>::face_descriptor>>
+groupCoplanarFaces<Surface_mesh_3>(const Surface_mesh_3 &, const Kernel::FT &,
+                                   const Kernel::FT &);
+
+template Kernel::FT
+createRing<Polyhedron_3>(const Polyhedron_3 &,
+                         const CGAL::Face_filtered_graph<Polyhedron_3> &,
+                         const HalfedgeIndex<Polyhedron_3> &,
+                         const Kernel::Vector_3 &, LineString &);
+
+template Kernel::FT
+createRing<detail::MarkedPolyhedron>(
+    const detail::MarkedPolyhedron &,
+    const CGAL::Face_filtered_graph<detail::MarkedPolyhedron> &,
+    const HalfedgeIndex<detail::MarkedPolyhedron> &, const Kernel::Vector_3 &,
+    LineString &);
+
+template Kernel::FT
+createRing<Surface_mesh_3>(const Surface_mesh_3 &,
+                           const CGAL::Face_filtered_graph<Surface_mesh_3> &,
+                           const HalfedgeIndex<Surface_mesh_3> &,
+                           const Kernel::Vector_3 &, LineString &);
+#endif
 
 } // namespace SFCGAL::detail::algorithm
