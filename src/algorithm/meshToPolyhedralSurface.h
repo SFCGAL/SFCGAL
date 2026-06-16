@@ -6,6 +6,7 @@
 
 #include "SFCGAL/Kernel.h"
 #include "SFCGAL/PolyhedralSurface.h"
+#include "SFCGAL/detail/TypeForDimension.h"
 #include "SFCGAL/numeric.h"
 
 #include <memory>
@@ -37,11 +38,25 @@ using VertexIndex = Surface_mesh_3::Vertex_index;
  *
  * @since 2.3
  */
-SFCGAL_API
-auto
+SFCGAL_API auto
 meshToPolyhedralSurface(
     const Surface_mesh_3 &mesh, const Kernel::FT &epsAngle = Kernel::FT(0.5),
     const Kernel::FT &epsDist = Kernel::FT(EPSILON_COPLANARITY))
+    -> std::unique_ptr<PolyhedralSurface>;
+
+/// @overload
+SFCGAL_API auto
+meshToPolyhedralSurface(
+    const Polyhedron_3 &mesh, const Kernel::FT &epsAngle = Kernel::FT(0.5),
+    const Kernel::FT &epsDist = Kernel::FT(EPSILON_COPLANARITY))
+    -> std::unique_ptr<PolyhedralSurface>;
+
+/// @overload
+SFCGAL_API auto
+meshToPolyhedralSurface(
+    const detail::MarkedPolyhedron &mesh,
+    const Kernel::FT               &epsAngle = Kernel::FT(0.5),
+    const Kernel::FT               &epsDist  = Kernel::FT(EPSILON_COPLANARITY))
     -> std::unique_ptr<PolyhedralSurface>;
 
 } // namespace SFCGAL::algorithm
