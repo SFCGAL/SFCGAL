@@ -166,6 +166,17 @@ createRing(const MeshType                            &mesh,
 // Explicit instantiations
 #ifndef DOXYGEN_SHOULD_SKIP_THIS
 template std::vector<
+    std::vector<typename boost::graph_traits<Polyhedron_3>::face_descriptor>>
+groupCoplanarFaces<Polyhedron_3>(const Polyhedron_3 &, const Kernel::FT &,
+                                 const Kernel::FT &);
+
+template std::vector<std::vector<
+    typename boost::graph_traits<detail::MarkedPolyhedron>::face_descriptor>>
+groupCoplanarFaces<detail::MarkedPolyhedron>(const detail::MarkedPolyhedron &,
+                                             const Kernel::FT &,
+                                             const Kernel::FT &);
+
+template std::vector<
     std::vector<typename boost::graph_traits<Surface_mesh_3>::face_descriptor>>
 groupCoplanarFaces<Surface_mesh_3>(const Surface_mesh_3 &, const Kernel::FT &,
                                    const Kernel::FT &);
