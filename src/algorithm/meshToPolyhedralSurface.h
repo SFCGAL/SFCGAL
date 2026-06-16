@@ -12,9 +12,6 @@
 
 namespace SFCGAL::algorithm {
 
-/// @brief Index identifying a vertex in a Surface_mesh_3.
-using VertexIndex = Surface_mesh_3::Vertex_index;
-
 /**
  * @brief Converts a surface mesh into a polyhedral surface by grouping coplanar
  * faces.
