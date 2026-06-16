@@ -9,6 +9,10 @@
 #include "SFCGAL/algorithm/meshToPolyhedralSurface.h"
 #include "SFCGAL/numeric.h"
 
+#include <CGAL/Polygon_mesh_processing/triangulate_faces.h>
+#include <CGAL/boost/graph/Euler_operations.h>
+#include <CGAL/boost/graph/generators.h>
+
 using namespace SFCGAL;
 using namespace boost::unit_test;
 
@@ -38,6 +42,21 @@ tiltedSquare(double deltaZ) -> Surface_mesh_3
 
   mesh.add_face(v00, v10, v11);
   mesh.add_face(v00, v11, v01);
+  return mesh;
+}
+
+/// A unit cube without one of its sides, triangulated: ten triangles around
+/// a border of four edges.
+template <typename Polyhedron>
+auto
+openBox() -> Polyhedron
+{
+  Polyhedron mesh;
+  CGAL::make_hexahedron(Point_3(0, 0, 0), Point_3(1, 0, 0), Point_3(1, 1, 0),
+                        Point_3(0, 1, 0), Point_3(0, 1, 1), Point_3(0, 0, 1),
+                        Point_3(1, 0, 1), Point_3(1, 1, 1), mesh);
+  CGAL::Euler::remove_face(halfedge(*faces(mesh).begin(), mesh), mesh);
+  CGAL::Polygon_mesh_processing::triangulate_faces(mesh);
   return mesh;
 }
 
@@ -84,6 +103,21 @@ BOOST_AUTO_TEST_CASE(testEpsDistIsHonoured)
       algorithm::meshToPolyhedralSurface(mesh, Kernel::FT(0.5),
                                          Kernel::FT(100 * OUT_OF_PLANE_OFFSET));
   BOOST_CHECK_EQUAL(loose->numPatches(), 1U);
+}
+
+/// The polyhedron types are grouped like a Surface_mesh_3, up to a border:
+/// the five sides of an open box come back as five patches.
+BOOST_AUTO_TEST_CASE(testPolyhedronsAreGroupedUpToTheirBorder)
+{
+  std::unique_ptr<PolyhedralSurface> const plain =
+      algorithm::meshToPolyhedralSurface(openBox<Polyhedron_3>());
+  BOOST_CHECK_EQUAL(plain->numPatches(), 5U);
+  BOOST_CHECK(algorithm::isValid(*plain));
+
+  std::unique_ptr<PolyhedralSurface> const marked =
+      algorithm::meshToPolyhedralSurface(openBox<detail::MarkedPolyhedron>());
+  BOOST_CHECK_EQUAL(marked->numPatches(), 5U);
+  BOOST_CHECK(algorithm::isValid(*marked));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

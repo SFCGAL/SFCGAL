@@ -11,12 +11,42 @@
 #include "SFCGAL/io/wkt.h"
 #include "SFCGAL/primitive3d/Cube.h"
 
+#include <CGAL/Polygon_mesh_processing/triangulate_faces.h>
+#include <CGAL/boost/graph/generators.h>
+
 #include <boost/test/unit_test.hpp>
 #include <memory>
 #include <string>
 using namespace boost::unit_test;
 
 using namespace SFCGAL;
+
+namespace {
+
+/// Converts a triangulated unit cube held in a @p Polyhedron: one patch per
+/// triangle when the triangulation is kept, one per side when it is
+/// simplified.
+template <typename Polyhedron>
+auto
+checkCubeFromPolyhedron() -> void
+{
+  using Point_3 = Kernel::Point_3;
+  Polyhedron mesh;
+  CGAL::make_hexahedron(Point_3(0, 0, 0), Point_3(1, 0, 0), Point_3(1, 1, 0),
+                        Point_3(0, 1, 0), Point_3(0, 1, 1), Point_3(0, 0, 1),
+                        Point_3(1, 0, 1), Point_3(1, 1, 1), mesh);
+  CGAL::Polygon_mesh_processing::triangulate_faces(mesh);
+
+  const PolyhedralSurface triangles(mesh, false);
+  BOOST_CHECK_EQUAL(triangles.numPatches(), 12U);
+  BOOST_CHECK(algorithm::isValid(triangles));
+
+  const PolyhedralSurface sides(mesh);
+  BOOST_CHECK_EQUAL(sides.numPatches(), 6U);
+  BOOST_CHECK(algorithm::isValid(sides));
+}
+
+} // namespace
 
 BOOST_AUTO_TEST_SUITE(SFCGAL_PolyhedralSurfaceTest)
 
@@ -300,5 +330,11 @@ BOOST_AUTO_TEST_CASE(fromSurfaceMesh)
   }
 }
 // NOLINTEND(readability-function-cognitive-complexity)
+
+BOOST_AUTO_TEST_CASE(fromPolyhedron)
+{
+  checkCubeFromPolyhedron<Polyhedron_3>();
+  checkCubeFromPolyhedron<detail::MarkedPolyhedron>();
+}
 
 BOOST_AUTO_TEST_SUITE_END()
