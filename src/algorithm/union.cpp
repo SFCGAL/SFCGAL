@@ -38,12 +38,12 @@ namespace SFCGAL::algorithm {
 
 struct EmptyPrimitive {};
 
-enum PrimitiveType {
-  PrimitivePoint   = 0,
-  PrimitiveSegment = 1,
-  PrimitiveSurface = 2,
-  PrimitiveVolume  = 3,
-  PrimitiveEmpty   = 4
+enum PrimitiveType : std::uint8_t {
+  PrimitivePoint,
+  PrimitiveSegment,
+  PrimitiveSurface,
+  PrimitiveVolume,
+  PrimitiveEmpty,
 };
 
 template <int Dim>
