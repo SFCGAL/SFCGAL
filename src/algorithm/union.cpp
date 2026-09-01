@@ -14,7 +14,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
+#include <cstdint>
 
 inline auto
 DEBUG_OUT(std::source_location loc = std::source_location::current())
