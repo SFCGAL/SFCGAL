@@ -37,6 +37,12 @@ areCoplanarFaces(const Surface_mesh_3 &mesh, FaceIndex face1, FaceIndex face2,
                  const Vector_3 &normal1, const Vector_3 &normal2,
                  const Kernel::FT &epsAngle, const Kernel::FT &epsDist) -> bool
 {
+  // A degenerate face has a null normal, hence no plane: both tests below
+  // would then compare 0 to 0 and swallow it into any group.
+  if (normal1 == CGAL::NULL_VECTOR || normal2 == CGAL::NULL_VECTOR) {
+    return false;
+  }
+
   // Test if the normals are parallels
   const Kernel::FT deg2rad = CGAL_PI / Kernel::FT(180.0);
   const Kernel::FT cosEps  = std::cos(CGAL::to_double(epsAngle * deg2rad));
