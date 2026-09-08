@@ -14,6 +14,7 @@
 #include <boost/test/unit_test.hpp>
 #include <cmath>
 #include <filesystem>
+#include <limits>
 #include <memory>
 
 using namespace SFCGAL;
@@ -2796,6 +2797,67 @@ BOOST_AUTO_TEST_CASE(testInsertPointsWithinTolerance)
   BOOST_CHECK_EQUAL(std::string(wkt3), "POLYGON ((0 0,2 0,4 0,4 4,0 4,0 0))");
   sfcgal_free_buffer(wkt3);
   sfcgal_geometry_delete(result3);
+}
+
+BOOST_AUTO_TEST_CASE(testEliminateSlivers)
+{
+  sfcgal_set_error_handlers(printf, on_error);
+
+  // Unit cube whose corner (1 1 1) was moved by 1e-6, as a rounding does: its
+  // top is no longer planar
+  std::unique_ptr<Geometry> cube(
+      io::readWkt("SOLID Z ((((0 0 0,0 1 0,1 1 0,1 0 0,0 0 0)),"
+                  "((0 0 1,1 0 1,1 1 1.000001,0 1 1,0 0 1)),"
+                  "((0 0 0,1 0 0,1 0 1,0 0 1,0 0 0)),"
+                  "((1 0 0,1 1 0,1 1 1.000001,1 0 1,1 0 0)),"
+                  "((1 1 0,0 1 0,0 1 1,1 1 1.000001,1 1 0)),"
+                  "((0 1 0,0 0 0,0 0 1,0 1 1,0 1 0))))"));
+  BOOST_REQUIRE(sfcgal_geometry_is_valid(cube.get()) == 0);
+
+  hasError = false;
+  sfcgal_geometry_t *result =
+      sfcgal_geometry_eliminate_slivers(cube.get(), 0.0);
+
+  BOOST_CHECK(!hasError);
+  BOOST_REQUIRE(result != nullptr);
+  BOOST_CHECK(sfcgal_geometry_is_valid(result) == 1);
+  sfcgal_geometry_delete(result);
+
+  // A geometry without slivers comes back untouched
+  std::unique_ptr<Geometry> square(
+      io::readWkt("POLYGON ((0 0,1 0,1 1,0 1,0 0))"));
+
+  hasError = false;
+  sfcgal_geometry_t *plain =
+      sfcgal_geometry_eliminate_slivers(square.get(), 0.0);
+
+  BOOST_CHECK(!hasError);
+  BOOST_REQUIRE(plain != nullptr);
+  char  *wkt = nullptr;
+  size_t len = 0;
+  sfcgal_geometry_as_text_decim(plain, 0, &wkt, &len);
+  BOOST_CHECK_EQUAL(std::string(wkt), "POLYGON ((0 0,1 0,1 1,0 1,0 0))");
+  sfcgal_free_buffer(wkt);
+  sfcgal_geometry_delete(plain);
+
+  // A null geometry, a non-finite bound and an invalid shell report an error
+  hasError = false;
+  BOOST_CHECK(sfcgal_geometry_eliminate_slivers(nullptr, 0.0) == nullptr);
+  BOOST_CHECK(hasError);
+
+  hasError = false;
+  BOOST_CHECK(sfcgal_geometry_eliminate_slivers(
+                  cube.get(), std::numeric_limits<double>::infinity()) ==
+              nullptr);
+  BOOST_CHECK(hasError);
+
+  std::unique_ptr<Geometry> disconnected(
+      io::readWkt("POLYHEDRALSURFACE Z (((0 0 0,0 1 0,1 1 0,1 0 0,0 0 0)),"
+                  "((0 0 1,1 0 1,1 1 1,0 1 1,0 0 1)))"));
+  hasError = false;
+  BOOST_CHECK(sfcgal_geometry_eliminate_slivers(disconnected.get(), 0.0) ==
+              nullptr);
+  BOOST_CHECK(hasError);
 }
 
 BOOST_AUTO_TEST_CASE(testMinkowskiSum3D)
