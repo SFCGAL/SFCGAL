@@ -3,6 +3,7 @@
 
 #include "operations_processing.hpp"
 #include "SFCGAL/algorithm/Chamfer.h"
+#include "SFCGAL/algorithm/eliminateSlivers.h"
 
 #include "SFCGAL/Geometry.h"
 
@@ -70,6 +71,42 @@ get_operations_processing() -> const std::vector<Operation> &
            return SFCGAL::algorithm::chamfer(*geom_a, *geom_b, options);
          } catch (const std::exception &e) {
            std::cerr << "chamfer error: " << e.what() << "\n";
+           return std::nullopt;
+         }
+       }},
+
+      {.name        = "eliminate_slivers",
+       .category    = "Processing",
+       .description = "Collapse the sliver faces of a volumic geometry",
+       .requires_b  = false,
+       .param_help =
+           "A boolean operation on coordinates that were rounded beforehand "
+           "leaves needle faces as large as that rounding. This operation "
+           "collapses them, and drops the patches that a write with a coarser "
+           "precision already folded onto themselves. Patches that the "
+           "rounding left non planar are split into triangles.\n\n"
+           "Parameters:\n"
+           "  tolerance=VALUE: Longest edge a collapse may consume, in the "
+           "unit "
+           "of the coordinates\n"
+           "                   (default: 1e-10 times the diagonal of the "
+           "bounding box of each shell)\n\n"
+           "Examples:\n"
+           "  sfcgalop -a \"SOLID Z (...)\" eliminate_slivers\n"
+           "  # a difference of geometries written with 6 decimals\n"
+           "  sfcgalop -a \"SOLID Z (...)\" eliminate_slivers "
+           "\"tolerance=1e-6\"",
+       .input  = "A, params",
+       .output = "G",
+       .func   = [](const std::string &args, const SFCGAL::Geometry *geom_a,
+                  const SFCGAL::Geometry *) -> std::optional<OperationResult> {
+         auto         params = parse_params(args);
+         const double tolerance =
+             params.contains("tolerance") ? params["tolerance"] : 0.0;
+         try {
+           return SFCGAL::algorithm::eliminateSlivers(*geom_a, tolerance);
+         } catch (const std::exception &e) {
+           std::cerr << "eliminate_slivers error: " << e.what() << "\n";
            return std::nullopt;
          }
        }}};
