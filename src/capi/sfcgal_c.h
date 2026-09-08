@@ -1816,6 +1816,46 @@ SFCGAL_API sfcgal_geometry_t *
 sfcgal_geometry_insert_points_within_tolerance(const sfcgal_geometry_t *base,
                                                const sfcgal_geometry_t *source,
                                                double tolerance);
+
+/**
+ * Collapses the sliver faces of a volumic geometry.
+ *
+ * A boolean operation is computed exactly, on geometries that are not: a
+ * geometry built in floating point only touches its neighbour approximately,
+ * so the intersection points land a rounding error away from the vertices they
+ * should coincide with. The needle faces between them are valid on their own,
+ * and fail later, when the shell is triangulated again or written with a
+ * precision coarser than their own size. Coordinates rounded before the
+ * operation widen those needles to the scale of that rounding.
+ *
+ * A geometry already written with such a coarser precision is repaired too:
+ * both ends of a needle then share the same coordinates, or its apex lands on
+ * the opposite edge, which folds its ring onto a line and leaves a patch
+ * without a plane. Those patches are dropped first, they carried no area; a
+ * fold apex is inserted into the patch across the edge it landed on.
+ *
+ * Solids, polyhedral surfaces and triangulated surfaces are repaired, per
+ * shell, on a copy; collections are walked through. Any other geometry, and
+ * any shell that needs no repair, is returned unchanged. A repaired shell is
+ * triangulated, gets Z coordinates and loses M; a repaired TriangulatedSurface
+ * comes back as a PolyhedralSurface.
+ *
+ * @param geom The geometry to repair
+ * @param max_edge_length Longest edge a collapse may consume, in the unit of
+ * the coordinates. Zero or less asks for the default used by the boolean
+ * operations: EPSILON_RELATIVE (1e-10) times the diagonal of the bounding
+ * box, per shell. Only needle-ratio faces are collapsed. A repair that would
+ * add self-intersections, or that fails, keeps the slivers: it is reported
+ * as a warning through the C++ logger (SFCGAL::Logger), not through the
+ * handlers set by sfcgal_set_error_handlers.
+ * @return A repaired geometry, or NULL when @p geom is NULL,
+ * @p max_edge_length is NaN or infinite, or a shell is invalid
+ * @ingroup capi
+ */
+SFCGAL_API sfcgal_geometry_t *
+sfcgal_geometry_eliminate_slivers(const sfcgal_geometry_t *geom,
+                                  double                   max_edge_length);
+
 /**
  * Returns the 3D minkowski sum geom1 + geom2
  *
