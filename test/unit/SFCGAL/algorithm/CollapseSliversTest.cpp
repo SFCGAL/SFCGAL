@@ -3,13 +3,17 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include "SFCGAL/Exception.h"
 #include "SFCGAL/LineString.h"
+#include "SFCGAL/MultiSolid.h"
 #include "SFCGAL/Point.h"
 #include "SFCGAL/Polygon.h"
 #include "SFCGAL/PolyhedralSurface.h"
 #include "SFCGAL/Solid.h"
+#include "SFCGAL/TriangulatedSurface.h"
 #include "SFCGAL/algorithm/Chamfer.h"
 #include "SFCGAL/algorithm/difference.h"
+#include "SFCGAL/algorithm/eliminateSlivers.h"
 #include "SFCGAL/algorithm/intersection.h"
 #include "SFCGAL/algorithm/isValid.h"
 #include "SFCGAL/algorithm/union.h"
@@ -21,8 +25,11 @@
 #include <CGAL/Polygon_mesh_processing/self_intersections.h>
 #include <CGAL/number_utils.h>
 
+#include <array>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 using namespace SFCGAL;
@@ -250,6 +257,258 @@ BOOST_AUTO_TEST_CASE(testCollapseSliversKeepsTheMeshWhenTheRepairIntersects)
     pointsAfter.push_back(vertex->point());
   }
   BOOST_CHECK(pointsAfter == pointsBefore);
+}
+
+/**
+ * Rounding the coordinates before the operation breaks the exact incidences
+ * the two cylinders had, and the corefinement then lands its intersection
+ * points a rounding away from the vertices they used to meet. Those slivers
+ * are as large as the rounding, far above what the boolean cleans up on its
+ * own, and only the caller knows how coarse the rounding was.
+ */
+BOOST_AUTO_TEST_CASE(testEliminateSliversTakesAnExplicitTolerance)
+{
+  const long                scale = 1000000; // six decimals
+  std::unique_ptr<Geometry> outer(
+      Cylinder(100.0, 30.0).generatePolyhedralSurface().clone());
+  std::unique_ptr<Geometry> inner(
+      Cylinder(70.0, 30.0).generatePolyhedralSurface().clone());
+  outer->round(scale);
+  inner->round(scale);
+
+  const Solid outerSolid(outer->as<PolyhedralSurface>());
+  const Solid innerSolid(inner->as<PolyhedralSurface>());
+
+  std::unique_ptr<Geometry> const ring =
+      algorithm::difference3D(outerSolid, innerSolid);
+  BOOST_REQUIRE(ring->geometryTypeId() == TYPE_SOLID);
+
+  // The rounding is 1e-6, the slivers it leaves are of that order
+  const double before = shortestEdge(ring->as<Solid>());
+  BOOST_CHECK_LT(before, 1e-6);
+
+  // The default bound targets the rounding of the construction, not this one
+  std::unique_ptr<Geometry> const untouched =
+      algorithm::eliminateSlivers(*ring);
+  BOOST_CHECK_LT(shortestEdge(untouched->as<Solid>()), 1e-6);
+
+  std::unique_ptr<Geometry> const repaired =
+      algorithm::eliminateSlivers(*ring, 5e-6);
+  BOOST_CHECK_GT(shortestEdge(repaired->as<Solid>()), 5e-6);
+
+  BOOST_CHECK(algorithm::isValid(*repaired));
+  BOOST_CHECK_EQUAL(algorithm::volume(repaired->as<Solid>()),
+                    algorithm::volume(ring->as<Solid>()));
+}
+
+/**
+ * Writing a geometry with a precision coarser than its own slivers folds their
+ * rings onto themselves: both ends of the needle land on the same coordinates.
+ * Such a patch has no plane left, so it cannot even be triangulated, and
+ * eliminateSlivers() has to drop it before anything else.
+ */
+BOOST_AUTO_TEST_CASE(testEliminateSliversUnfoldsARoundedResult)
+{
+  const long                scale = 1000000; // six decimals
+  std::unique_ptr<Geometry> outer(
+      Cylinder(100.0, 30.0).generatePolyhedralSurface().clone());
+  std::unique_ptr<Geometry> inner(
+      Cylinder(70.0, 30.0).generatePolyhedralSurface().clone());
+  outer->round(scale);
+  inner->round(scale);
+
+  std::unique_ptr<Geometry> ring =
+      algorithm::difference3D(Solid(outer->as<PolyhedralSurface>()),
+                              Solid(inner->as<PolyhedralSurface>()));
+  BOOST_REQUIRE(ring->geometryTypeId() == TYPE_SOLID);
+
+  // Same rounding on the result: the slivers it holds are smaller than that
+  ring->round(scale);
+  BOOST_CHECK(!algorithm::isValid(*ring));
+
+  std::unique_ptr<Geometry> const repaired = algorithm::eliminateSlivers(*ring);
+  BOOST_CHECK(algorithm::isValid(*repaired));
+  BOOST_CHECK_LT(repaired->as<Solid>().exteriorShell().numPatches(),
+                 ring->as<Solid>().exteriorShell().numPatches());
+}
+
+/**
+ * A coarse write can also land the apex of a needle on its opposite edge
+ * without merging it with a vertex: the triangle (A, B, C) then has three
+ * distinct collinear points. Here C = (0.5 0 1) lies on the edge A-B shared
+ * with the front face, which does not carry C. The flat triangle is dropped
+ * and C inserted into that edge, which closes the shell again.
+ */
+BOOST_AUTO_TEST_CASE(testEliminateSliversUnfoldsACollinearFold)
+{
+  std::unique_ptr<Geometry> const cube(
+      io::readWkt("SOLID Z ((((0 0 0,0 1 0,1 1 0,1 0 0,0 0 0)),"
+                  "((0 0 1,0.5 0 1,1 0 1,1 1 1,0 1 1,0 0 1)),"
+                  "((0 0 0,1 0 0,1 0 1,0 0 1,0 0 0)),"
+                  "((0 0 1,1 0 1,0.5 0 1,0 0 1)),"
+                  "((1 0 0,1 1 0,1 1 1,1 0 1,1 0 0)),"
+                  "((1 1 0,0 1 0,0 1 1,1 1 1,1 1 0)),"
+                  "((0 1 0,0 0 0,0 0 1,0 1 1,0 1 0))))"));
+  BOOST_REQUIRE(!algorithm::isValid(*cube));
+
+  std::unique_ptr<Geometry> const repaired = algorithm::eliminateSlivers(*cube);
+  BOOST_REQUIRE(repaired->geometryTypeId() == TYPE_SOLID);
+  BOOST_CHECK(algorithm::isValid(*repaired));
+  BOOST_CHECK_EQUAL(algorithm::volume(repaired->as<Solid>()), Kernel::FT(1));
+}
+/// A cap is a flat triangle, not a needle: only the negligible ones may be
+/// flipped, so a wide one has to survive untouched.
+BOOST_AUTO_TEST_CASE(testEliminateSliversKeepsAWideCap)
+{
+  // Tetrahedron whose base is a cap: the middle vertex sits 1 mm off the line
+  // joining the two others, an angle of almost 180 degrees
+  std::unique_ptr<Geometry> const tetrahedron(
+      io::readWkt("SOLID Z ((((0 0 0,5 0.001 0,10 0 0,0 0 0)),"
+                  "((0 0 0,10 0 0,5 0.0005 1,0 0 0)),"
+                  "((10 0 0,5 0.001 0,5 0.0005 1,10 0 0)),"
+                  "((5 0.001 0,0 0 0,5 0.0005 1,5 0.001 0))))"));
+  BOOST_REQUIRE(algorithm::isValid(*tetrahedron));
+
+  std::unique_ptr<Geometry> const repaired =
+      algorithm::eliminateSlivers(*tetrahedron);
+
+  BOOST_CHECK_EQUAL(repaired->as<Solid>().exteriorShell().numPatches(),
+                    tetrahedron->as<Solid>().exteriorShell().numPatches());
+  BOOST_CHECK_EQUAL(algorithm::volume(repaired->as<Solid>()),
+                    algorithm::volume(tetrahedron->as<Solid>()));
+  BOOST_CHECK(algorithm::isValid(*repaired));
+}
+
+/// A collection keeps its type, a MultiSolid does not become a plain one.
+BOOST_AUTO_TEST_CASE(testEliminateSliversKeepsTheCollectionType)
+{
+  std::unique_ptr<Geometry> const multiSolid(io::readWkt(
+      "MULTISOLID Z (((((0 0 0,0 1 0,1 1 0,1 0 0,0 0 0)),"
+      "((0 0 1,1 0 1,1 1 1,0 1 1,0 0 1)),((0 0 0,1 0 0,1 0 1,0 0 1,0 0 0)),"
+      "((1 0 0,1 1 0,1 1 1,1 0 1,1 0 0)),((1 1 0,0 1 0,0 1 1,1 1 1,1 1 0)),"
+      "((0 1 0,0 0 0,0 0 1,0 1 1,0 1 0)))))"));
+  BOOST_REQUIRE(multiSolid->geometryTypeId() == TYPE_MULTISOLID);
+
+  std::unique_ptr<Geometry> const repaired =
+      algorithm::eliminateSlivers(*multiSolid);
+
+  BOOST_CHECK(repaired->geometryTypeId() == TYPE_MULTISOLID);
+  BOOST_CHECK_EQUAL(repaired->numGeometries(), 1U);
+  BOOST_CHECK(repaired->geometryN(0).geometryTypeId() == TYPE_SOLID);
+}
+
+/// A disconnected surface is invalid: the repair raises instead of returning
+/// a copy rebuilt from part of it.
+BOOST_AUTO_TEST_CASE(testEliminateSliversThrowsOnADisconnectedSurface)
+{
+  std::unique_ptr<Geometry> const open(
+      io::readWkt("POLYHEDRALSURFACE Z (((0 0 0,0 1 0,1 1 0,1 0 0,0 0 0)),"
+                  "((0 0 1,1 0 1,1 1 1,0 1 1,0 0 1)))"));
+  BOOST_REQUIRE(open->geometryTypeId() == TYPE_POLYHEDRALSURFACE);
+
+  BOOST_CHECK_THROW(algorithm::eliminateSlivers(*open),
+                    GeometryInvalidityException);
+}
+
+/// A Solid built on an open shell must not come back as a silently invalid
+/// Solid. The same connected open surface alone is a valid
+/// PolyhedralSurface and is repaired without throwing.
+BOOST_AUTO_TEST_CASE(testEliminateSliversThrowsOnOpenSolidShell)
+{
+  // Tetrahedron missing its slanted face: connected, but not closed.
+  auto openShell =
+      io::readWkt("POLYHEDRALSURFACE Z (((0 0 0,0 1 0,1 0 0,0 0 0)),"
+                  "((0 0 0,1 0 0,0 0 1,0 0 0)),"
+                  "((0 0 0,0 0 1,0 1 0,0 0 0)))");
+  BOOST_REQUIRE(openShell != nullptr);
+  const Solid openSolid(openShell->as<PolyhedralSurface>());
+  BOOST_CHECK(!algorithm::isValid(openSolid));
+
+  BOOST_CHECK_THROW(algorithm::eliminateSlivers(openSolid),
+                    GeometryInvalidityException);
+
+  // The same open surface alone: no throw, patches preserved.
+  auto repaired = algorithm::eliminateSlivers(*openShell);
+  BOOST_REQUIRE(repaired != nullptr);
+  BOOST_CHECK(algorithm::isValid(*repaired));
+  BOOST_CHECK_EQUAL(repaired->as<PolyhedralSurface>().numPatches(), 3U);
+}
+
+/// A closed Solid with an interior shell goes through the Solid branch
+/// without being rejected by the closure check.
+BOOST_AUTO_TEST_CASE(testEliminateSliversKeepsHollowSolid)
+{
+  auto hollow = io::readWkt("SOLID Z ((((0 0 0,0 4 0,4 4 0,4 0 0,0 0 0)),"
+                            "((0 0 4,4 0 4,4 4 4,0 4 4,0 0 4)),"
+                            "((0 0 0,4 0 0,4 0 4,0 0 4,0 0 0)),"
+                            "((4 0 0,4 4 0,4 4 4,4 0 4,4 0 0)),"
+                            "((4 4 0,0 4 0,0 4 4,4 4 4,4 4 0)),"
+                            "((0 4 0,0 0 0,0 0 4,0 4 4,0 4 0))),"
+                            "(((1 1 1,1 3 1,3 3 1,3 1 1,1 1 1)),"
+                            "((1 1 3,3 1 3,3 3 3,1 3 3,1 1 3)),"
+                            "((1 1 1,3 1 1,3 1 3,1 1 3,1 1 1)),"
+                            "((3 1 1,3 3 1,3 3 3,3 1 3,3 1 1)),"
+                            "((3 3 1,1 3 1,1 3 3,3 3 3,3 3 1)),"
+                            "((1 3 1,1 1 1,1 1 3,1 3 3,1 3 1))))");
+  BOOST_REQUIRE(hollow != nullptr);
+  BOOST_REQUIRE(hollow->geometryTypeId() == TYPE_SOLID);
+
+  auto repaired = algorithm::eliminateSlivers(*hollow);
+  BOOST_REQUIRE(repaired != nullptr);
+  BOOST_CHECK(repaired->geometryTypeId() == TYPE_SOLID);
+  BOOST_CHECK_EQUAL(repaired->as<Solid>().numInteriorShells(), 1U);
+}
+
+/// A NaN or infinite bound is refused.
+BOOST_AUTO_TEST_CASE(testEliminateSliversRejectsANonFiniteBound)
+{
+  std::unique_ptr<Geometry> const cube(
+      io::readWkt("SOLID Z ((((0 0 0,0 1 0,1 1 0,1 0 0,0 0 0)),"
+                  "((0 0 1,1 0 1,1 1 1,0 1 1,0 0 1)),"
+                  "((0 0 0,1 0 0,1 0 1,0 0 1,0 0 0)),"
+                  "((1 0 0,1 1 0,1 1 1,1 0 1,1 0 0)),"
+                  "((1 1 0,0 1 0,0 1 1,1 1 1,1 1 0)),"
+                  "((0 1 0,0 0 0,0 0 1,0 1 1,0 1 0))))"));
+
+  BOOST_CHECK_THROW(algorithm::eliminateSlivers(
+                        *cube, std::numeric_limits<double>::infinity()),
+                    std::invalid_argument);
+  BOOST_CHECK_THROW(algorithm::eliminateSlivers(
+                        *cube, std::numeric_limits<double>::quiet_NaN()),
+                    std::invalid_argument);
+}
+
+/// A surface without slivers comes back as it was: not triangulated, with
+/// its coordinate dimension and its M values.
+BOOST_AUTO_TEST_CASE(testEliminateSliversKeepsACleanSurfaceAsItIs)
+{
+  const std::array<std::string, 3> wkts = {
+      "POLYHEDRALSURFACE (((0 0,1 0,1 1,0 1,0 0)))",
+      "POLYHEDRALSURFACE ZM (((0 0 0 4,1 0 0 5,1 1 0 6,0 1 0 7,0 0 0 4)))",
+      "TIN Z (((0 0 0,1 0 0,0 1 0,0 0 0)))"};
+
+  for (const std::string &wkt : wkts) {
+    std::unique_ptr<Geometry> const geometry(io::readWkt(wkt));
+    std::unique_ptr<Geometry> const repaired =
+        algorithm::eliminateSlivers(*geometry);
+    BOOST_CHECK_EQUAL(repaired->asText(), geometry->asText());
+  }
+}
+
+/// Nothing to repair on a geometry that holds no face at all.
+BOOST_AUTO_TEST_CASE(testEliminateSliversLeavesOtherTypesAlone)
+{
+  const std::array<std::string, 4> wkts = {
+      "POINT (1 2 3)", "LINESTRING (0 0,1 1)",
+      "POLYGON ((0 0,1 0,1 1,0 1,0 0))", "GEOMETRYCOLLECTION EMPTY"};
+
+  for (const std::string &wkt : wkts) {
+    std::unique_ptr<Geometry> const geometry(io::readWkt(wkt));
+    std::unique_ptr<Geometry> const repaired =
+        algorithm::eliminateSlivers(*geometry);
+    BOOST_CHECK_MESSAGE(repaired->almostEqual(*geometry, -1),
+                        wkt << " came back as " << repaired->asText(1));
+  }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
