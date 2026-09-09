@@ -37,6 +37,14 @@ static_assert(EPSILON_COPLANARITY < EPSILON_VALIDITY,
 /// reference value.
 constexpr double EPSILON_DEGENERATE = 1e-10;
 
+/// @brief Tolerance expressed as a fraction of the extent of a geometry,
+/// meant to be multiplied by the diagonal of its bounding box. Unlike the
+/// constants above, which are absolute lengths, this one scales with the
+/// object. It covers the rounding error of a construction carried out in
+/// double precision (about 1e-16 relative) with a wide margin: 10 nm on a
+/// 100 m object, 0.1 µm on a 1 km city model.
+constexpr double EPSILON_RELATIVE = 1e-10;
+
 #if defined(__clang__)
   #pragma clang diagnostic push
   #pragma clang diagnostic ignored "-Wfloat-equal"
