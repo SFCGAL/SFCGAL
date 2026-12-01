@@ -7,6 +7,7 @@
 #include "SFCGAL/LineString.h"
 #include "SFCGAL/Polygon.h"
 #include "SFCGAL/algorithm/partition_2.h"
+#include "SFCGAL/version.h"
 
 using namespace SFCGAL;
 
@@ -201,6 +202,17 @@ BOOST_AUTO_TEST_CASE(testPartition2_OptimalConvexPartition2_gross)
       algorithm::partition_2(g, SFCGAL::algorithm::optimal_convex));
   BOOST_CHECK(!result->isEmpty());
 
+#if SFCGAL_CGAL_VERSION_NUM >= SFCGAL_CGAL_COMPUTE_VERSION(6, 3, 0)
+  std::string const expectedWKT(
+      "GEOMETRYCOLLECTION (POLYGON ((161.0 107.0,435.0 108.0,208.0 148.0,161.0 "
+      "107.0)),POLYGON ((154.0 259.0,161.0 107.0,208.0 148.0,154.0 "
+      "259.0)),POLYGON ((391.0 374.0,240.0 431.0,252.0 340.0,374.0 320.0,391.0 "
+      "374.0)),POLYGON ((421.0 212.0,441.0 303.0,391.0 374.0,374.0 320.0,421.0 "
+      "212.0)),POLYGON ((295.0 160.0,421.0 212.0,374.0 320.0,289.0 214.0,295.0 "
+      "160.0)),POLYGON ((154.0 259.0,208.0 148.0,295.0 160.0,289.0 214.0,134.0 "
+      "390.0,154.0 259.0)),POLYGON ((68.0 186.0,154.0 259.0,134.0 390.0,68.0 "
+      "186.0)))");
+#else
   std::string const expectedWKT(
       "GEOMETRYCOLLECTION (POLYGON ((391.0 374.0,240.0 431.0,252.0 340.0,374.0 "
       "320.0,391.0 374.0)),POLYGON ((134.0 390.0,68.0 186.0,154.0 259.0,134.0 "
@@ -210,6 +222,7 @@ BOOST_AUTO_TEST_CASE(testPartition2_OptimalConvexPartition2_gross)
       "160.0,289.0 214.0)),POLYGON ((374.0 320.0,289.0 214.0,295.0 160.0,421.0 "
       "212.0,441.0 303.0,374.0 320.0)),POLYGON ((391.0 374.0,374.0 320.0,441.0 "
       "303.0,391.0 374.0)))");
+#endif
   BOOST_CHECK_EQUAL(result->asText(1), expectedWKT);
 }
 BOOST_AUTO_TEST_SUITE_END()
