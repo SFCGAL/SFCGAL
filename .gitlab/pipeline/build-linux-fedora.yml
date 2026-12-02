@@ -23,7 +23,7 @@
   parallel:
     matrix:
       - CGAL_VERSION: [$CGAL_6_1_VERSION, $CGAL_6_2_VERSION, $CGAL_6_3_VERSION]
-        OS_VERSION: ["43", "44", "45"]
+        OS_VERSION: ["44", "45"]
 
 fedora_clang:
   extends: .fedora_test_base
