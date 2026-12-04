@@ -10,9 +10,8 @@ jobs:
         #fail-fast: false
         include:
           # Deprecate 32 bits          - { icon: '⬛', sys: mingw32 }
-          - { icon: '🟦', sys: mingw64 }
-          - { icon: '🟨', sys: ucrt64  } # Experimental!
-          - { icon: '🟧', sys: clang64 } # Experimental!
+          - { icon: '🟨', sys: ucrt64  }
+          - { icon: '🟧', sys: clang64 }
     defaults:
       run:
         shell: msys2 {0}

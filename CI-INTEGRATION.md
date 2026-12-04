@@ -86,7 +86,6 @@
 
 | Environment | Compiler | CGAL Version |
 |:------------|:---------|:-------------|
-| mingw64 | System | CGAL System* |
 | ucrt64 | System | CGAL System* |
 | clang64 | System | CGAL System* |
 
