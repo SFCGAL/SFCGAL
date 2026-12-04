@@ -3,8 +3,10 @@
 
 #include "SFCGAL/algorithm/roofGeneration.h"
 #include "SFCGAL/MultiLineString.h"
+#include "SFCGAL/Solid.h"
 #include "SFCGAL/algorithm/distance.h"
 #include "SFCGAL/algorithm/extrude.h"
+#include "SFCGAL/algorithm/orientation.h"
 #include "SFCGAL/algorithm/straightSkeleton.h"
 
 #include <CGAL/Polygon_mesh_processing/clip.h>
@@ -109,34 +111,74 @@ extrudeSkillionRoof(const Polygon &polygon, double clippingHeight,
                     size_t primaryEdgeIndex, double primaryAngle,
                     double secondaryAngle) -> std::unique_ptr<PolyhedralSurface>
 {
-  // If no clipping height, compute from geometry and slope
-  if (clippingHeight <= 0.0) {
-    const auto          &ring   = polygon.exteriorRing();
-    const auto          &point0 = ring.pointN(primaryEdgeIndex);
-    const auto          &point1 = ring.pointN(primaryEdgeIndex + 1);
-    const Kernel::Line_2 edgeLine(point0.toPoint_2(), point1.toPoint_2());
-    double               maxDist = 0.0;
-    for (size_t i = 0; i < ring.numPoints(); ++i) {
-      const double distance = std::sqrt(CGAL::to_double(
-          CGAL::squared_distance(ring.pointN(i).toPoint_2(), edgeLine)));
-      maxDist               = std::max(maxDist, distance);
-    }
-    const double rad = primaryAngle * CGAL_PI / 180.0;
-    clippingHeight   = maxDist * std::tan(rad);
+  if (primaryEdgeIndex >= polygon.exteriorRing().numSegments()) {
+    BOOST_THROW_EXCEPTION(
+        Exception("skillion roof: primary edge index out of range"));
   }
 
-  std::vector<Kernel::FT> angles;
-  for (size_t edgeIdx = 0; edgeIdx < polygon.exteriorRing().numSegments();
-       ++edgeIdx) {
-    if (edgeIdx == primaryEdgeIndex) {
-      angles.emplace_back(primaryAngle);
-    } else {
-      angles.emplace_back(secondaryAngle);
-    }
+  // Non-vertical secondary walls make several roof faces meet: this needs the
+  // straight skeleton.
+  if (secondaryAngle != 90.0) {
+    std::vector<Kernel::FT> angles(polygon.exteriorRing().numSegments(),
+                                   secondaryAngle);
+    angles[primaryEdgeIndex] = primaryAngle;
+    return extrudeStraightSkeleton(polygon, clippingHeight, {{}}, {angles});
   }
 
-  std::vector<std::vector<Kernel::FT>> anglePattern = {angles};
-  return extrudeStraightSkeleton(polygon, clippingHeight, {{}}, anglePattern);
+  const LineString     &exterior = polygon.exteriorRing();
+  const Kernel::Point_2 edgeStart =
+      exterior.pointN(primaryEdgeIndex).toPoint_2();
+  const Kernel::Point_2 edgeEnd =
+      exterior.pointN(primaryEdgeIndex + 1).toPoint_2();
+  const Kernel::Line_2 edgeLine(edgeStart, edgeEnd);
+
+  // Line equation a x + b y + c, oriented to be > 0 towards the interior: the
+  // left of the edge for a counter-clockwise exterior ring. It is the signed
+  // distance to the line times sqrt(a^2 + b^2), kept exact.
+  const Kernel::FT interiorSign =
+      isCounterClockWiseOriented(exterior) ? Kernel::FT(1) : Kernel::FT(-1);
+  const Kernel::FT edgeLineA = interiorSign * edgeLine.a();
+  const Kernel::FT edgeLineB = interiorSign * edgeLine.b();
+  const Kernel::FT edgeLineC = interiorSign * edgeLine.c();
+
+  // The lowest and highest points of the roof are always corners of the
+  // exterior ring: holes lie inside it and cannot go farther.
+  Kernel::FT minValue = (edgeLineA * exterior.pointN(0).x()) +
+                        (edgeLineB * exterior.pointN(0).y()) + edgeLineC;
+  Kernel::FT maxValue = minValue;
+  for (size_t i = 1; i < exterior.numPoints(); ++i) {
+    const Kernel::FT value = (edgeLineA * exterior.pointN(i).x()) +
+                             (edgeLineB * exterior.pointN(i).y()) + edgeLineC;
+    minValue = std::min(minValue, value);
+    maxValue = std::max(maxValue, value);
+  }
+
+  const double normAB = std::sqrt(
+      CGAL::to_double((edgeLineA * edgeLineA) + (edgeLineB * edgeLineB)));
+  const Kernel::FT slope(std::tan(primaryAngle * CGAL_PI / 180.0) / normAB);
+
+  // 1. Vertical prism from z = 0 up to the highest point of the roof
+  std::unique_ptr<Geometry> prism =
+      extrude(polygon, 0, 0, (maxValue - minValue) * slope);
+
+  // 2. Cut it with the roof plane z = slope * (a x + b y + c - minValue),
+  //    keeping the part below it (negative side of the plane)
+  auto mesh = prism->as<Solid>().toSurfaceMesh();
+  CGAL::Polygon_mesh_processing::triangulate_faces(mesh);
+
+  const Kernel::Plane_3 roofPlane(-slope * edgeLineA, -slope * edgeLineB, 1,
+                                  -slope * (edgeLineC - minValue));
+  CGAL::Polygon_mesh_processing::clip(mesh, roofPlane,
+                                      CGAL::parameters::clip_volume(true));
+
+  // 3. Clip the roof to the specified height
+  if (clippingHeight > 0.0) {
+    const Kernel::Plane_3 clippingPlane(0, 0, 1, -Kernel::FT(clippingHeight));
+    CGAL::Polygon_mesh_processing::clip(mesh, clippingPlane,
+                                        CGAL::parameters::clip_volume(true));
+  }
+
+  return std::make_unique<PolyhedralSurface>(mesh);
 }
 
 auto
