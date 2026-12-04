@@ -13,6 +13,9 @@
 #include "SFCGAL/io/wkt.h"
 
 using namespace SFCGAL;
+
+#include "../../../test_config.h"
+
 using namespace boost::unit_test;
 
 BOOST_AUTO_TEST_SUITE(SFCGAL_algorithm_RoofGenerationTest)
@@ -65,6 +68,114 @@ BOOST_AUTO_TEST_CASE(testSkillionRoofIsValid)
                                         << wkt << ", primary edge " << edge
                                         << ": " << validity.reason());
     }
+  }
+}
+
+// Skillion roof on a non-convex footprint: the primary edge must have the whole
+// footprint on its interior side. On the L below, edges 2 and 3 are the inner
+// edges of the notch: part of the footprint lies behind their supporting line,
+// where the sloped face would go below the ground.
+//
+//   y
+//   4  +---+
+//      |   |
+//      |   | 3
+//   2  |   +-----------+
+//      |       2       |
+//      |               | 1
+//   0  +---------------+
+//      0   2           6   x
+//              0
+//
+BOOST_AUTO_TEST_CASE(testSkillionRoofLShape)
+{
+  struct TestCase {
+    std::string input;
+    std::string expectedResult;
+  };
+
+  const std::array<TestCase, 2> tests = {{
+      {// CCW
+       "POLYGON ((0 0,6 0,6 2,2 2,2 4,0 4,0 0))",
+       "skillion_roof_lshape_ccw_expected.wkt"},
+      {// CW
+       "POLYGON ((0 0,0 4,2 4,2 2,6 2,6 0,0 0))",
+       "skillion_roof_lshape_cw_expected.wkt"},
+  }};
+
+  algorithm::RoofParameters roofParameters;
+  roofParameters.type             = algorithm::RoofType::SKILLION;
+  roofParameters.roofHeight       = 3.0;
+  roofParameters.slopeAngle       = 45.0;
+  roofParameters.primaryEdgeIndex = 2;
+
+  for (const TestCase &test : tests) {
+    std::unique_ptr<Geometry> const geometry(io::readWkt(test.input));
+    const Polygon                  &footprint = geometry->as<Polygon>();
+    BOOST_CHECK(algorithm::isValid(footprint));
+
+    std::unique_ptr<Geometry> const roof =
+        algorithm::generateRoof(footprint, roofParameters);
+    BOOST_CHECK(algorithm::isValid(*roof));
+
+    std::string componentData(SFCGAL_TEST_DIRECTORY);
+    componentData += std::string("/data/roof/") + test.expectedResult;
+    std::ifstream ifs(componentData.c_str());
+    BOOST_REQUIRE(ifs.good());
+
+    std::string expectedWkt;
+    std::getline(ifs, expectedWkt);
+
+    const std::unique_ptr<Geometry> expectedRoof = io::readWkt(expectedWkt);
+    // Patch order and ring starting points may differ between platforms
+    BOOST_CHECK(roof->almostEqual(*expectedRoof, 0.01));
+  }
+}
+
+BOOST_AUTO_TEST_CASE(testSkillionRoofLShapeWithHole)
+{
+  struct TestCase {
+    std::string input;
+    std::string expectedResult;
+  };
+
+  const std::array<TestCase, 2> tests = {{
+      {// CCW
+       "POLYGON ((0 0,6 0,6 2,2 2,2 4,0 4,0 0),(3 0.5,3 1.5,5 1.5,5 0.5,3 "
+       "0.5))",
+       "skillion_roof_lshape_holes_ccw_expected.wkt"},
+      {// CW
+       "POLYGON ((0 0,0 4,2 4,2 2,6 2,6 0,0 0),(3 0.5,5 0.5,5 1.5,3 1.5,3 "
+       "0.5))",
+       "skillion_roof_lshape_holes_cw_expected.wkt"},
+  }};
+
+  algorithm::RoofParameters roofParameters;
+  roofParameters.type             = algorithm::RoofType::SKILLION;
+  roofParameters.roofHeight       = 3.0;
+  roofParameters.slopeAngle       = 45.0;
+  roofParameters.primaryEdgeIndex = 2;
+
+  for (const TestCase &test : tests) {
+    std::unique_ptr<Geometry> const geometry(io::readWkt(test.input));
+    const Polygon                  &footprint = geometry->as<Polygon>();
+    BOOST_CHECK(algorithm::isValid(footprint));
+
+    std::unique_ptr<Geometry> const roof =
+        algorithm::generateRoof(footprint, roofParameters);
+    BOOST_CHECK(algorithm::isValid(*roof));
+
+    std::string componentData(SFCGAL_TEST_DIRECTORY);
+    componentData += std::string("/data/roof/") + test.expectedResult;
+    std::ifstream ifs(componentData.c_str());
+    BOOST_REQUIRE(ifs.good());
+
+    std::string expectedWkt;
+    std::getline(ifs, expectedWkt);
+
+    const std::unique_ptr<Geometry> expectedRoof = io::readWkt(expectedWkt);
+    // Patch order and ring starting points may differ between platforms
+    BOOST_CHECK(roof->almostEqual(*expectedRoof, 0.01));
   }
 }
 
