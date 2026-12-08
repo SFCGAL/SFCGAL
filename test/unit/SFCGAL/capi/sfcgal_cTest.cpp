@@ -12,6 +12,7 @@
 
 #include <array>
 #include <boost/test/unit_test.hpp>
+#include <cmath>
 #include <filesystem>
 #include <memory>
 
@@ -2395,6 +2396,89 @@ BOOST_AUTO_TEST_CASE(testConeTest)
   BOOST_CHECK_CLOSE(sfcgal_primitive_area(cone, true), 65.41, 0.01);
 
   sfcgal_primitive_delete(cone);
+}
+
+BOOST_AUTO_TEST_CASE(testPyramidTest)
+{
+  sfcgal_set_error_handlers(printf, on_error);
+  sfcgal_primitive_t *pyramid = sfcgal_primitive_create(SFCGAL_TYPE_PYRAMID);
+  BOOST_REQUIRE(pyramid != nullptr);
+  BOOST_CHECK_EQUAL(sfcgal_primitive_type_id(pyramid), SFCGAL_TYPE_PYRAMID);
+
+  char  *params;
+  size_t paramsLen;
+  sfcgal_primitive_parameters(pyramid, &params, &paramsLen);
+  std::string paramsStr(params, paramsLen);
+  BOOST_CHECK(compare_json(
+      paramsStr,
+      R"([{"name":"height","type":"double"},{"name":"base_side_length","type":"double"},{"name":"base_num_sides","type":"int"}])"));
+
+  sfcgal_free_buffer(params);
+  sfcgal_primitive_set_parameter_double(pyramid, "base_side_length", 4.0);
+  sfcgal_primitive_set_parameter_double(pyramid, "height", 6.0);
+  sfcgal_primitive_set_parameter_int(pyramid, "base_num_sides", 4);
+  BOOST_CHECK_CLOSE(
+      sfcgal_primitive_parameter_double(pyramid, "base_side_length"), 4.0,
+      1e-6);
+  BOOST_CHECK_EQUAL(sfcgal_primitive_parameter_int(pyramid, "base_num_sides"),
+                    4U);
+  BOOST_CHECK_CLOSE(sfcgal_primitive_volume(pyramid, false), 32.0, 1e-6);
+  BOOST_CHECK_CLOSE(sfcgal_primitive_area(pyramid, false),
+                    16.0 + (16.0 * std::sqrt(10.0)), 1e-6);
+
+  sfcgal_primitive_set_parameter_double(pyramid, "base_side_length", 2.0);
+  sfcgal_primitive_set_parameter_int(pyramid, "base_num_sides", 6);
+  BOOST_CHECK_EQUAL(sfcgal_primitive_parameter_int(pyramid, "base_num_sides"),
+                    6U);
+  BOOST_CHECK_CLOSE(sfcgal_primitive_volume(pyramid, false),
+                    12.0 * std::sqrt(3.0), 1e-6);
+  BOOST_CHECK_CLOSE(sfcgal_primitive_area(pyramid, false),
+                    (6.0 * std::sqrt(3.0)) + (6.0 * std::sqrt(39.0)), 1e-6);
+
+  sfcgal_primitive_t *clone = sfcgal_primitive_clone(pyramid);
+  BOOST_CHECK(sfcgal_primitive_is_almost_equals(pyramid, clone, 0.0));
+  sfcgal_primitive_delete(clone);
+  sfcgal_primitive_delete(pyramid);
+}
+
+BOOST_AUTO_TEST_CASE(testCreatePyramidTest)
+{
+  sfcgal_set_error_handlers(printf, on_error);
+
+  sfcgal_primitive_t *square = sfcgal_primitive_create_pyramid(4.0, 6.0, 4);
+  BOOST_REQUIRE(square != nullptr);
+  BOOST_CHECK_EQUAL(sfcgal_primitive_type_id(square), SFCGAL_TYPE_PYRAMID);
+  BOOST_CHECK_CLOSE(
+      sfcgal_primitive_parameter_double(square, "base_side_length"), 4.0, 1e-6);
+  BOOST_CHECK_CLOSE(sfcgal_primitive_parameter_double(square, "height"), 6.0,
+                    1e-6);
+  BOOST_CHECK_EQUAL(sfcgal_primitive_parameter_int(square, "base_num_sides"),
+                    4U);
+  BOOST_CHECK_CLOSE(sfcgal_primitive_volume(square, false), 32.0, 1e-6);
+  sfcgal_primitive_delete(square);
+
+  sfcgal_primitive_t *hexagon = sfcgal_primitive_create_pyramid(2.0, 6.0, 6);
+  BOOST_REQUIRE(hexagon != nullptr);
+  BOOST_CHECK_CLOSE(
+      sfcgal_primitive_parameter_double(hexagon, "base_side_length"), 2.0,
+      1e-6);
+  BOOST_CHECK_CLOSE(sfcgal_primitive_volume(hexagon, false),
+                    12.0 * std::sqrt(3.0), 1e-6);
+  sfcgal_primitive_delete(hexagon);
+
+  hasError = false;
+  BOOST_CHECK(sfcgal_primitive_create_pyramid(0.0, 1.0, 4) == nullptr);
+  BOOST_CHECK(hasError);
+
+  hasError = false;
+  BOOST_CHECK(sfcgal_primitive_create_pyramid(1.0, -1.0, 4) == nullptr);
+  BOOST_CHECK(hasError);
+
+  hasError = false;
+  BOOST_CHECK(sfcgal_primitive_create_pyramid(1.0, 1.0, 2) == nullptr);
+  BOOST_CHECK(hasError);
+
+  hasError = false;
 }
 
 BOOST_AUTO_TEST_CASE(testPrimitiveTransformTest)
