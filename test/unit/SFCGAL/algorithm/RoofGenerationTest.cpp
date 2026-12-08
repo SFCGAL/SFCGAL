@@ -179,4 +179,40 @@ BOOST_AUTO_TEST_CASE(testSkillionRoofLShapeWithHole)
   }
 }
 
+BOOST_AUTO_TEST_CASE(testSkillionRoofRealData)
+{
+  algorithm::RoofParameters roofParameters;
+  roofParameters.type             = algorithm::RoofType::SKILLION;
+  roofParameters.roofHeight       = 4.0;
+  roofParameters.slopeAngle       = 30.0;
+  roofParameters.primaryEdgeIndex = 2;
+
+  std::string inputData(SFCGAL_TEST_DIRECTORY);
+  inputData += "/data/roof/roof_real_data_input.wkt";
+  std::ifstream ifs(inputData.c_str());
+  BOOST_REQUIRE(ifs.good());
+
+  std::string inputWkt;
+  std::getline(ifs, inputWkt);
+
+  const std::unique_ptr<Geometry> inputGeom = io::readWkt(inputWkt);
+  const Polygon                  &footprint = inputGeom->as<Polygon>();
+  BOOST_CHECK(algorithm::isValid(footprint));
+
+  std::unique_ptr<Geometry> const roof =
+      algorithm::generateRoof(footprint, roofParameters);
+  BOOST_CHECK(algorithm::isValid(*roof));
+
+  std::string outputData(SFCGAL_TEST_DIRECTORY);
+  outputData += "/data/roof/roof_real_data_expected.wkt";
+  std::ifstream ofs(outputData.c_str());
+  BOOST_REQUIRE(ofs.good());
+
+  std::string expectedWkt;
+  std::getline(ofs, expectedWkt);
+
+  const std::unique_ptr<Geometry> expectedGeom = io::readWkt(expectedWkt);
+  BOOST_CHECK(roof->almostEqual(*expectedGeom, 1e-6));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
