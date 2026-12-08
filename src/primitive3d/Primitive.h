@@ -24,6 +24,7 @@ enum class PrimitiveType : std::int8_t {
   TYPE_CYLINDER,
   TYPE_SPHERE,
   TYPE_TORUS,
+  TYPE_PYRAMID,
 };
 
 /**
