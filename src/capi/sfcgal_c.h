@@ -2743,7 +2743,8 @@ typedef enum {
   SFCGAL_TYPE_CUBE,
   SFCGAL_TYPE_CYLINDER,
   SFCGAL_TYPE_SPHERE,
-  SFCGAL_TYPE_TORUS
+  SFCGAL_TYPE_TORUS,
+  SFCGAL_TYPE_PYRAMID
 } sfcgal_primitive_type_t;
 
 /**
@@ -2766,6 +2767,23 @@ sfcgal_primitive_type_id(const sfcgal_primitive_t *primitive);
  */
 SFCGAL_API sfcgal_primitive_t *
 sfcgal_primitive_create(sfcgal_primitive_type_t primitive_type);
+
+/**
+ * @brief Creates a pyramid whose regular polygon base is given by its side
+ * length.
+ *
+ * The base circumradius is base_side_length / (2 sin(pi / base_num_sides)).
+ * @param base_side_length The length of one side of the base, greater than 0.
+ * @param height The pyramid height, greater than 0.
+ * @param base_num_sides The number of sides of the base, at least 3.
+ * @return A pointer to an allocated ::sfcgal_primitive_t object, to be freed
+ * by calling sfcgal_primitive_delete(), or NULL and an error if a parameter is
+ * not valid.
+ * @ingroup capi
+ */
+SFCGAL_API sfcgal_primitive_t *
+sfcgal_primitive_create_pyramid(double base_side_length, double height,
+                                unsigned int base_num_sides);
 
 /**
  * @brief Deletes a previously allocated primitive.

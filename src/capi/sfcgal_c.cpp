@@ -26,6 +26,7 @@
 #include "SFCGAL/primitive3d/Cube.h"
 #include "SFCGAL/primitive3d/Cylinder.h"
 #include "SFCGAL/primitive3d/Primitive.h"
+#include "SFCGAL/primitive3d/Pyramid.h"
 #include "SFCGAL/primitive3d/Sphere.h"
 #include "SFCGAL/primitive3d/Torus.h"
 
@@ -2846,6 +2847,9 @@ sfcgal_primitive_create(sfcgal_primitive_type_t primitive_type)
   case SFCGAL_TYPE_CONE:
     primitive = new SFCGAL::Cone();
     break;
+  case SFCGAL_TYPE_PYRAMID:
+    primitive = new SFCGAL::Pyramid();
+    break;
   case SFCGAL_TYPE_INVALID:
     break;
   }
@@ -2853,6 +2857,21 @@ sfcgal_primitive_create(sfcgal_primitive_type_t primitive_type)
   if (primitive == nullptr) {
     SFCGAL_ERROR("Invalid primitive type");
   }
+
+  return primitive;
+}
+
+extern "C" auto
+sfcgal_primitive_create_pyramid(double base_side_length, double height,
+                                unsigned int base_num_sides)
+    -> sfcgal_primitive_t *
+{
+  sfcgal_primitive_t *primitive = nullptr;
+
+  SFCGAL_GEOMETRY_CONVERT_CATCH_TO_ERROR(
+      primitive =
+          new SFCGAL::Pyramid(SFCGAL::Kernel::FT(base_side_length),
+                              SFCGAL::Kernel::FT(height), base_num_sides);)
 
   return primitive;
 }
