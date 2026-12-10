@@ -113,6 +113,41 @@ const std::vector<Operation> operations_constructors = {
                                           num_radial);
      }},
 
+    {"make_pyramid", "Constructors",
+     "Create a 3D pyramid primitive with a regular polygon base", false,
+     "Parameters:\n  base_x=VALUE: X coordinate of base center (default: "
+     "0.0)\n  "
+     "base_y=VALUE: Y coordinate of base center (default: 0.0)\n  "
+     "base_z=VALUE: "
+     "Z coordinate of base center (default: 0.0)\n  axis_x=VALUE: X component "
+     "of "
+     "pyramid axis (default: 0.0)\n  axis_y=VALUE: Y component of pyramid axis "
+     "(default: 0.0)\n  axis_z=VALUE: Z component of pyramid axis (default: "
+     "1.0)\n  base_side_length=VALUE: Side length of the regular polygon "
+     "base (default: 1.0)\n  height=VALUE: "
+     "Pyramid height (default: 1.0)\n  base_num_sides=N: Number of sides of "
+     "the base (default: 4)\n\nExamples:\n  sfcgalop make_pyramid "
+     "\"base_side_length=2,height=3\"\n  sfcgalop make_pyramid "
+     "\"base_side_length=2,height=3,base_num_sides=6\"",
+     "params", "G",
+     [](const std::string &args, const SFCGAL::Geometry *,
+        const SFCGAL::Geometry *) -> std::optional<OperationResult> {
+       auto   params = parse_params(args);
+       double base_x = params.count("base_x") ? params["base_x"] : 0.0;
+       double base_y = params.count("base_y") ? params["base_y"] : 0.0;
+       double base_z = params.count("base_z") ? params["base_z"] : 0.0;
+       double axis_x = params.count("axis_x") ? params["axis_x"] : 0.0;
+       double axis_y = params.count("axis_y") ? params["axis_y"] : 0.0;
+       double axis_z = params.count("axis_z") ? params["axis_z"] : 1.0;
+       double base_side_length =
+           params.count("base_side_length") ? params["base_side_length"] : 1.0;
+       double height         = params.count("height") ? params["height"] : 1.0;
+       auto   base_num_sides = static_cast<unsigned int>(
+           params.count("base_num_sides") ? params["base_num_sides"] : 4);
+       return Constructors::make_pyramid(base_x, base_y, base_z, axis_x, axis_y,
+                                         axis_z, base_side_length, height,
+                                         base_num_sides);
+     }},
     {"make_sphere", "Constructors",
      "Create a 3D sphere primitive using icosahedron subdivision", false,
      "Parameters:\n  x=X_COORD: X coordinate of center (default: 0.0)\n  "

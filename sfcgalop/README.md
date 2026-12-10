@@ -183,6 +183,7 @@ Use `sfcgalop --list` to list all operations
 │   make_cone                          │ params       │ G        │ Create a 3D cone primitive (supports truncated cones)            │
 │   make_cube                          │ params       │ G        │ Create a 3D cube primitive                                       │
 │   make_cylinder                      │ params       │ G        │ Create a 3D cylinder primitive                                   │
+│   make_pyramid                       │ params       │ G        │ Create a 3D pyramid primitive with a regular polygon base        │
 │   make_sphere                        │ params       │ G        │ Create a 3D sphere primitive using icosahedron subdivision       │
 │   make_torus                         │ params       │ G        │ Create a 3D torus primitive                                      │
 │                                      │              │          │                                                                  │

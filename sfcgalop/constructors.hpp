@@ -93,6 +93,27 @@ make_cone(double base_x = 0.0, double base_y = 0.0, double base_z = 0.0,
     -> std::unique_ptr<SFCGAL::Geometry>;
 
 /**
+ * @brief Create a pyramid primitive with a regular polygon base
+ * @param base_x X coordinate of base center (default: 0.0)
+ * @param base_y Y coordinate of base center (default: 0.0)
+ * @param base_z Z coordinate of base center (default: 0.0)
+ * @param axis_x X component of pyramid axis (default: 0.0)
+ * @param axis_y Y component of pyramid axis (default: 0.0)
+ * @param axis_z Z component of pyramid axis (default: 1.0)
+ * @param base_side_length Side length of the regular polygon base
+ * (default: 1.0)
+ * @param height Pyramid height (default: 1.0)
+ * @param base_num_sides Number of sides of the base (default: 4)
+ * @return Unique pointer to PolyhedralSurface representing the pyramid
+ */
+auto
+make_pyramid(double base_x = 0.0, double base_y = 0.0, double base_z = 0.0,
+             double axis_x = 0.0, double axis_y = 0.0, double axis_z = 1.0,
+             double base_side_length = 1.0, double height = 1.0,
+             unsigned int base_num_sides = 4)
+    -> std::unique_ptr<SFCGAL::Geometry>;
+
+/**
  * @brief Create a torus primitive
  * @param center_x X coordinate of center (default: 0.0)
  * @param center_y Y coordinate of center (default: 0.0)
