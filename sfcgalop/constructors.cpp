@@ -12,6 +12,7 @@
 #include <SFCGAL/primitive3d/Box.h>
 #include <SFCGAL/primitive3d/Cone.h>
 #include <SFCGAL/primitive3d/Cylinder.h>
+#include <SFCGAL/primitive3d/Pyramid.h>
 #include <SFCGAL/primitive3d/Sphere.h>
 #include <SFCGAL/primitive3d/Torus.h>
 
@@ -153,6 +154,46 @@ make_cone(double base_x, double base_y, double base_z, double axis_x,
   }
 
   auto polyhedral_surface = cone.generatePolyhedralSurface();
+  return std::make_unique<SFCGAL::PolyhedralSurface>(
+      std::move(polyhedral_surface));
+}
+
+auto
+make_pyramid(double base_x, double base_y, double base_z, double axis_x,
+             double axis_y, double axis_z, double base_side_length,
+             double height, unsigned int base_num_sides)
+    -> std::unique_ptr<SFCGAL::Geometry>
+{
+  // SFCGAL::Pyramid is centered at origin with its apex along +Z. We need to
+  // apply transformations for custom position/orientation.
+  SFCGAL::Pyramid pyramid(base_side_length, height, base_num_sides);
+
+  double axis_length =
+      std::sqrt((axis_x * axis_x) + (axis_y * axis_y) + (axis_z * axis_z));
+
+  if (axis_length > SFCGAL::EPSILON) {
+    double nx = axis_x / axis_length;
+    double ny = axis_y / axis_length;
+    double nz = axis_z / axis_length;
+
+    if (std::abs(nx) > SFCGAL::EPSILON || std::abs(ny) > SFCGAL::EPSILON ||
+        std::abs(nz - 1.0) > SFCGAL::EPSILON) {
+      // Rotation axis: cross product of +Z with the desired axis
+      SFCGAL::Kernel::Vector_3 rotation_axis(ny, -nx, 0);
+      double                   angle = std::acos(std::clamp(nz, -1.0, 1.0));
+      if (std::abs(angle) > SFCGAL::EPSILON) {
+        pyramid.rotate(angle, rotation_axis);
+      }
+    }
+  }
+
+  if (std::abs(base_x) > SFCGAL::EPSILON ||
+      std::abs(base_y) > SFCGAL::EPSILON ||
+      std::abs(base_z) > SFCGAL::EPSILON) {
+    pyramid.translate(SFCGAL::Kernel::Vector_3(base_x, base_y, base_z));
+  }
+
+  auto polyhedral_surface = pyramid.generatePolyhedralSurface();
   return std::make_unique<SFCGAL::PolyhedralSurface>(
       std::move(polyhedral_surface));
 }
