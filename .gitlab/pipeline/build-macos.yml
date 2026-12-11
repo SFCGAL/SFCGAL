@@ -2,7 +2,7 @@ build:macos_clang:
   stage: plateform-build-test
   tags:
     - saas-macos-large-m2pro
-  image: macos-15-xcode-16
+  image: macos-27-xcode-27
   variables:
     HOMEBREW_NO_AUTO_UPDATE: 1
     HOMEBREW_NO_INSTALL_UPGRADE: 1
