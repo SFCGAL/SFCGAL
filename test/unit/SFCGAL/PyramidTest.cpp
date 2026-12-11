@@ -26,9 +26,9 @@ BOOST_AUTO_TEST_CASE(testDefaultsAndParameters)
   pyramid.setBaseNumSides(6);
   BOOST_CHECK_EQUAL(pyramid.baseNumSides(), 6U);
 
-  pyramid.setBaseSideLength(1.0 / std::sqrt(2.0));
+  pyramid.setBaseSideLength(1.0 / std::numbers::sqrt2);
   pyramid.setHeight(6.0);
-  BOOST_CHECK_CLOSE(pyramid.baseSideLength(), 1.0 / std::sqrt(2.0), 1e-6);
+  BOOST_CHECK_CLOSE(pyramid.baseSideLength(), 1.0 / std::numbers::sqrt2, 1e-6);
   BOOST_CHECK_EQUAL(pyramid.height(), 6.0);
   BOOST_CHECK_THROW(pyramid.setBaseSideLength(0.0), Exception);
   BOOST_CHECK_THROW(pyramid.setHeight(-1.0), Exception);
@@ -55,7 +55,7 @@ BOOST_AUTO_TEST_CASE(testMeasures)
 {
   Pyramid pyramid(4.0, 6.0);
   BOOST_CHECK_CLOSE(pyramid.volume(), 32.0, 1e-6);
-  BOOST_CHECK_CLOSE(pyramid.area3D(), 16.0 + 16.0 * std::sqrt(10.0), 1e-6);
+  BOOST_CHECK_CLOSE(pyramid.area3D(), 16.0 + (16.0 * std::sqrt(10.0)), 1e-6);
 }
 
 BOOST_AUTO_TEST_CASE(testHexagonalMeasures)
@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_CASE(testHexagonalMeasures)
   Pyramid pyramid(2.0, 6.0, 6);
   BOOST_CHECK_CLOSE(pyramid.volume(), 12.0 * std::sqrt(3.0), 1e-6);
   BOOST_CHECK_CLOSE(pyramid.area3D(),
-                    6.0 * std::sqrt(3.0) + 6.0 * std::sqrt(39.0), 1e-6);
+                    (6.0 * std::sqrt(3.0)) + (6.0 * std::sqrt(39.0)), 1e-6);
 }
 
 BOOST_AUTO_TEST_CASE(testPolyhedralSurface)
