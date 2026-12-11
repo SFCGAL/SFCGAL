@@ -20,6 +20,20 @@
     - cmake -DSFCGAL_BUILD_TESTS=ON -DSFCGAL_BUILD_CLI=ON -DCMAKE_C_COMPILER=/usr/bin/${C_COMPILER} -DCMAKE_CXX_COMPILER=/usr/bin/${CXX_COMPILER} -DCGAL_DIR=${CI_PROJECT_DIR}/CGAL-${CGAL_VERSION}
     - make -j$(nproc)
     - ctest -VV
+    # Fail if libSFCGAL exports global variables from the SFCGAL namespace:
+    # another libSFCGAL loaded in the same process (for example QGIS 4) could
+    # replace them. Keep them internal
+    # (anonymous namespace or static).
+    # nm types: u = GNU unique, V/v = weak object, D/B = global data.
+    - |
+      LIB=$(find . -name 'libSFCGAL.so*' -type f | head -1)
+      EXPORTED_VARS=$(nm -D --defined-only "$LIB" | awk '$2 ~ /^[uVvDB]$/ {print $3}' | c++filt \
+                      | grep -E '^(guard variable for )?SFCGAL::' || true)
+      if [ -n "$EXPORTED_VARS" ]; then
+        echo "libSFCGAL exports global variables from SFCGAL:"
+        echo "$EXPORTED_VARS"
+        exit 1
+      fi
   parallel:
     matrix:
       - CGAL_VERSION: [$CGAL_6_1_VERSION, $CGAL_6_2_VERSION, $CGAL_6_3_VERSION]
