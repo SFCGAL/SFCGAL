@@ -37,6 +37,7 @@ namespace SFCGAL::algorithm {
 /// @{
 /// @privatesection
 
+namespace {
 template <typename T>
 std::function<WeightedCentroid(const T &, bool)> weightedCentroidLambda =
     [](const T &g, bool enable3DComputation) -> WeightedCentroid {
@@ -63,6 +64,7 @@ std::function<WeightedCentroid(const T &, bool)> weightedCentroidLambda =
 
   return {totalArea, totalWeightedCentroid, totalM};
 };
+} // namespace
 
 /// @private
 auto
