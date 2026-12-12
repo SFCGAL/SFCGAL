@@ -5,6 +5,8 @@
 # Combined ASan + UBSan
 asan_ubsan:
   extends: .debian_test_base
+  # The Debug build and both test suites take over an hour on hosted runners.
+  timeout: 2h
   variables:
     PACKAGE: "clang"
     C_COMPILER: "clang"
