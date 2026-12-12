@@ -30,7 +30,7 @@ sonar:get-binaries:
       "${SONAR_HOST_URL}/static/cpp/build-wrapper-linux-x86.zip"
     - unzip -oj build-wrapper-linux-x86.zip -d ./build-wrapper
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && ($CI_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID || $SONAR_HOST_URL)
       changes:
         - "**/*.{c,h,cpp,hpp}"
       when: always
@@ -92,7 +92,7 @@ sonar:build-test:
       -Dsonar.cfamily.cppunit.reportsPath=reports/unit/
       -Dsonar.coverageReportPaths=reports/coverage/coverage_sonarqube.xml
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && ($CI_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID || $SONAR_HOST_URL)
       changes:
         - "**/*.{c,h,cpp,hpp}"
       when: always

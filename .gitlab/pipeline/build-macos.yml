@@ -17,7 +17,7 @@ build:macos_clang:
     - if: $CI_COMMIT_TAG
       when: always
     # on a MR if previous jobs are successful
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && ($CI_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID || $SFCGAL_FORK_MACOS == "1")
       when: manual
   before_script:
     - brew install boost cgal cmake gmp mpfr ninja nlohmann-json eigen
@@ -51,7 +51,7 @@ homebrew:generate:
       variables:
         PACKAGE_VERSION: "${CI_COMMIT_TAG#v}"
     # on a MR if previous jobs are successful
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && ($CI_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID || $SFCGAL_FORK_MACOS == "1")
       when: manual
       variables:
         PACKAGE_VERSION: "latest"
