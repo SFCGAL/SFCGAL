@@ -672,4 +672,50 @@ BOOST_AUTO_TEST_CASE(testChamferRealCoordinates)
   BOOST_CHECK(algorithm::isValid(*result));
 }
 
+BOOST_AUTO_TEST_CASE(testChamfer_Prism_UlpPerturbation)
+{
+  const double radius = 2.0;
+
+  for (const int nrPts : {3, 4, 6}) {
+    std::vector<std::pair<double, double>> base(nrPts);
+    for (int i = 0; i < nrPts; ++i) {
+      base[i] = {radius * std::cos(2 * M_PI * i / nrPts),
+                 radius * std::sin(2 * M_PI * i / nrPts)};
+    }
+    base[0] = {radius, 0.0}; // keep the chamfered edge exact
+
+    for (const double direction : {-HUGE_VAL, HUGE_VAL}) {
+      auto pts = base;
+      for (size_t i = 1; i < pts.size(); ++i) {
+        pts[i].first  = std::nextafter(pts[i].first, direction);
+        pts[i].second = std::nextafter(pts[i].second, direction);
+      }
+      auto         prism        = make_prism(pts, 3.0);
+      const double vol_original = vol(*prism);
+
+      LineString edge;
+      edge.addPoint(Point(radius, 0, 0));
+      edge.addPoint(Point(radius, 0, 3));
+
+      for (const auto type :
+           {algorithm::ChamferType::FLAT, algorithm::ChamferType::ROUND}) {
+        BOOST_TEST_CONTEXT("nrPts=" << nrPts << " direction=" << direction
+                                    << " type=" << static_cast<int>(type))
+        {
+          algorithm::ChamferOptions opts;
+          opts.type     = type;
+          opts.radius   = 0.2;
+          opts.segments = 8;
+
+          auto result = algorithm::chamfer(*prism, edge, opts);
+          BOOST_REQUIRE(result != nullptr);
+          BOOST_CHECK(result->geometryTypeId() == TYPE_SOLID);
+          BOOST_CHECK(algorithm::isValid(*result));
+          BOOST_CHECK_LT(vol(*result), vol_original);
+        }
+      }
+    }
+  }
+}
+
 BOOST_AUTO_TEST_SUITE_END()

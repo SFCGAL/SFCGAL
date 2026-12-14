@@ -46,8 +46,13 @@ namespace {
 // Thresholds for numerical comparisons
 constexpr double TOLERANCE_NEAR_ZERO_LENGTH =
     1e-12; // Length below which a projection is degenerate
-constexpr double TOLERANCE_EPS_SCALE =
-    1e-3; // Profile origin shift to avoid coplanar faces
+constexpr double PROFILE_MARGIN_SCALE =
+    0.1; // Cutter profile extension beyond the faces, relative to radius
+// Origin distance relative to the profile margin. Must differ from 1: with an
+// equal distance, the closing sides of the profile are parallel to the faces
+// (for equal radii, whatever the dihedral angle), and the cutters of two edges
+// sharing a face get coplanar outer faces, which breaks their union at corners.
+constexpr double PROFILE_ORIGIN_FACTOR = 2.0;
 constexpr double TOLERANCE_DEFAULT_EPSILON =
     EPSILON; // Default tolerance for halfedge matching
 constexpr double TOLERANCE_PARALLEL_COS =
@@ -143,41 +148,85 @@ compute_face_surface_angles(double theta_2) -> std::pair<double, double>
   return {f1_angle, f2_angle};
 }
 
-// Create chamfer triangle profile parameterized by the angle of n2
-// in the local frame (N, B).
+using XY = std::pair<double, double>;
+
+// Point beyond `end_pt` on the line (prev_pt, end_pt), at distance `margin`.
+auto
+extend_beyond(const XY &end_pt, const XY &prev_pt, double margin) -> XY
+{
+  const double dx  = end_pt.first - prev_pt.first;
+  const double dy  = end_pt.second - prev_pt.second;
+  const double len = std::hypot(dx, dy);
+  if (len < TOLERANCE_NEAR_ZERO_LENGTH) {
+    throw std::invalid_argument("Degenerate chamfer profile segment");
+  }
+  return {end_pt.first + (margin * dx / len),
+          end_pt.second + (margin * dy / len)};
+}
+
+// Build a closed cutter profile from a curve going from leg1 (on face 1) to
+// leg2 (on face 2), both lying on the solid faces.
 //
-// Legs follow the face surfaces (tangent to faces, not along normals).
-// This is correct for any dihedral angle, not just 90°.
+// The first and last curve segments are extended beyond the faces and the
+// profile is closed through an origin placed outside the edge. The legs are
+// not profile vertices: each solid face is crossed once, transversally, in the
+// middle of a cutter face. Inside the solid the cut is unchanged.
+auto
+make_cutter_profile(const std::vector<XY> &curve, double margin, double theta_2)
+    -> std::unique_ptr<Polygon>
+{
+  if (curve.size() < 2) {
+    throw std::invalid_argument("Cutter profile needs at least 2 points");
+  }
+
+  const XY start = extend_beyond(curve.front(), curve[1], margin);
+  const XY end   = extend_beyond(curve.back(), curve[curve.size() - 2], margin);
+
+  // Origin outside both faces, along the outward bisector of the normals.
+  // Strictly outside as long as |theta_2| < pi (guaranteed by the opening
+  // angle validation).
+  const double origin_dist = PROFILE_ORIGIN_FACTOR * margin;
+  const double bis_angle   = theta_2 / 2.0;
+  const Point  origin(origin_dist * std::cos(bis_angle),
+                      origin_dist * std::sin(bis_angle), 0);
+
+  std::vector<Point> points;
+  points.reserve(curve.size() + 2);
+  points.push_back(origin);
+  points.emplace_back(start.first, start.second, 0);
+  for (size_t i = 1; i + 1 < curve.size(); ++i) {
+    points.emplace_back(curve[i].first, curve[i].second, 0);
+  }
+  points.emplace_back(end.first, end.second, 0);
+  points.push_back(origin);
+
+  return std::make_unique<Polygon>(LineString(points));
+}
+
+// Create the chamfer cutter profile in the local frame (N, B), parameterized
+// by the angle of n2.
+//
+// The chamfer cut goes from leg1 to leg2, at distance radius_x / radius_y from
+// the edge, measured along each face surface (tangent to the faces, not along
+// the normals). This is correct for any dihedral angle, not just 90°.
+//
+// The legs are NOT profile vertices: the chamfer line is extended beyond both
+// faces and the profile is closed outside the solid (see make_cutter_profile).
+// Each solid face is thus crossed once, transversally, which keeps the boolean
+// difference robust to last-bit differences in the input.
 auto
 create_chamfer_profile_for_angle(double radius_x_val, double radius_y_val,
                                  double theta_2) -> std::unique_ptr<Polygon>
 {
   auto [f1_angle, f2_angle] = compute_face_surface_angles(theta_2);
 
-  // Leg endpoints at distance r along face surface directions
-  const double leg1_x = radius_x_val * std::cos(f1_angle);
-  const double leg1_y = radius_x_val * std::sin(f1_angle);
+  const std::vector<XY> curve{
+      {radius_x_val * std::cos(f1_angle), radius_x_val * std::sin(f1_angle)},
+      {radius_y_val * std::cos(f2_angle), radius_y_val * std::sin(f2_angle)}};
 
-  const double leg2_x = radius_y_val * std::cos(f2_angle);
-  const double leg2_y = radius_y_val * std::sin(f2_angle);
-
-  // Small outward extension along the outward bisector of the two normals
-  // to avoid coplanar faces in boolean ops.
-  const double eps_shift =
-      std::max(std::min(radius_x_val, radius_y_val) * TOLERANCE_EPS_SCALE,
-               TOLERANCE_NEAR_ZERO_LENGTH);
-  const double bis_angle = theta_2 / 2.0;
-  const double center_x  = eps_shift * std::cos(bis_angle);
-  const double center_y  = eps_shift * std::sin(bis_angle);
-
-  std::vector<Point> points;
-  points.reserve(4);
-  points.emplace_back(center_x, center_y, 0);
-  points.emplace_back(leg1_x, leg1_y, 0);
-  points.emplace_back(leg2_x, leg2_y, 0);
-  points.emplace_back(center_x, center_y, 0);
-
-  return std::make_unique<Polygon>(LineString(points));
+  const double margin =
+      PROFILE_MARGIN_SCALE * std::min(radius_x_val, radius_y_val);
+  return make_cutter_profile(curve, margin, theta_2);
 }
 
 // Create fillet arc profile parameterized by the angle of n2.
@@ -186,6 +235,8 @@ create_chamfer_profile_for_angle(double radius_x_val, double radius_y_val,
 // The tangent points (legs) are at distance R/tan(γ/2) from the edge,
 // where γ is the opening angle. The arc center lies at the intersection
 // of lines parallel to each face, offset inward by R.
+// The arc is closed through make_cutter_profile, which extends its first and
+// last chords beyond the faces (the tangent points are not profile vertices).
 auto
 create_fillet_profile_for_angle(double radius, int segments, double theta_2)
     -> std::unique_ptr<Polygon>
@@ -243,29 +294,16 @@ create_fillet_profile_for_angle(double radius, int segments, double theta_2)
     delta += 2.0 * M_PI;
   }
 
-  // Origin: small outward shift along the outward bisector
-  const double eps_shift =
-      std::max(radius * TOLERANCE_EPS_SCALE, TOLERANCE_NEAR_ZERO_LENGTH);
-  const double bis_angle = theta_2 / 2.0;
-  const double origin_x  = eps_shift * std::cos(bis_angle);
-  const double origin_y  = eps_shift * std::sin(bis_angle);
-
-  std::vector<Point> points;
-  points.reserve(segments + 3);
-
-  points.emplace_back(origin_x, origin_y, 0);
-
+  std::vector<XY> curve;
+  curve.reserve(segments + 1);
   for (int i = 0; i <= segments; ++i) {
     const double param = double(i) / segments;
     const double angle = start_angle + (param * delta);
-    const double x_val = center_x + (radius * std::cos(angle));
-    const double y_val = center_y + (radius * std::sin(angle));
-    points.emplace_back(x_val, y_val, 0);
+    curve.emplace_back(center_x + (radius * std::cos(angle)),
+                       center_y + (radius * std::sin(angle)));
   }
 
-  points.emplace_back(origin_x, origin_y, 0);
-
-  return std::make_unique<Polygon>(LineString(points));
+  return make_cutter_profile(curve, PROFILE_MARGIN_SCALE * radius, theta_2);
 }
 
 // Compute the signed angle of n2 relative to n1 in the plane perpendicular
