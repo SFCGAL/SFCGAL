@@ -16,6 +16,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <vector>
 
 using namespace SFCGAL;
@@ -605,7 +607,7 @@ BOOST_AUTO_TEST_CASE(testChamfer_Error_NotSolid)
 }
 
 /**
- * Radius ≤ 0 must throw std::invalid_argument.
+ * A radius that is not positive and finite must throw std::invalid_argument.
  */
 BOOST_AUTO_TEST_CASE(testChamfer_Error_InvalidRadius)
 {
@@ -616,14 +618,61 @@ BOOST_AUTO_TEST_CASE(testChamfer_Error_InvalidRadius)
   edge.addPoint(Point(1, 0, 0));
 
   algorithm::ChamferOptions opts;
+  for (const double radius :
+       {0.0, -0.1, std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity()}) {
+    opts.radius = radius;
+    BOOST_CHECK_THROW(algorithm::chamfer(*cube, edge, opts),
+                      std::invalid_argument);
+  }
+}
 
-  opts.radius = 0.0;
-  BOOST_CHECK_THROW(algorithm::chamfer(*cube, edge, opts),
-                    std::invalid_argument);
+/**
+ * A FLAT radius_y that is zero, NaN or infinite must throw
+ * std::invalid_argument.
+ */
+BOOST_AUTO_TEST_CASE(testChamfer_Error_InvalidRadiusY)
+{
+  auto cube = io::readWkt(cubeWkt());
 
-  opts.radius = -0.1;
-  BOOST_CHECK_THROW(algorithm::chamfer(*cube, edge, opts),
-                    std::invalid_argument);
+  LineString edge;
+  edge.addPoint(Point(0, 0, 0));
+  edge.addPoint(Point(1, 0, 0));
+
+  algorithm::ChamferOptions opts;
+  opts.type   = algorithm::ChamferType::FLAT;
+  opts.radius = 0.1;
+  for (const double radius_y : {0.0, std::numeric_limits<double>::quiet_NaN(),
+                                std::numeric_limits<double>::infinity()}) {
+    opts.radius_y = radius_y;
+    BOOST_CHECK_THROW(algorithm::chamfer(*cube, edge, opts),
+                      std::invalid_argument);
+  }
+}
+
+/**
+ * An asymmetric chamfer on a 90° edge removes a right triangle of legs
+ * radius and radius_y: 0.5 * 0.2 * 0.05 * 1 = 0.005 from the unit cube.
+ */
+BOOST_AUTO_TEST_CASE(testChamfer_Cube_Flat_Asymmetric)
+{
+  auto cube = io::readWkt(cubeWkt());
+
+  LineString edge;
+  edge.addPoint(Point(0, 0, 0));
+  edge.addPoint(Point(1, 0, 0));
+
+  algorithm::ChamferOptions opts;
+  opts.type     = algorithm::ChamferType::FLAT;
+  opts.radius   = 0.2;
+  opts.radius_y = 0.05;
+
+  auto result = algorithm::chamfer(*cube, edge, opts);
+
+  BOOST_REQUIRE(result != nullptr);
+  BOOST_CHECK(result->geometryTypeId() == TYPE_SOLID);
+  BOOST_CHECK(algorithm::isValid(*result));
+  BOOST_CHECK_CLOSE(vol(*result), 1.0 - 0.005, 1e-6);
 }
 
 /**
@@ -672,46 +721,73 @@ BOOST_AUTO_TEST_CASE(testChamferRealCoordinates)
   BOOST_CHECK(algorithm::isValid(*result));
 }
 
+namespace {
+
+/// Circumradius of the prisms of testChamfer_Prism_UlpPerturbation.
+constexpr double ULP_PRISM_RADIUS = 2.0;
+
+/// Direction in which the vertices of a prism are shifted by one ulp.
+enum class UlpShift : std::uint8_t { DOWN, UP };
+
+/// Regular prism of height 3 and circumradius ULP_PRISM_RADIUS whose
+/// vertices, except the first, are shifted by one ulp in direction @p shift.
+auto
+ulpPerturbedPrism(int nrPts, UlpShift shift) -> std::unique_ptr<Solid>
+{
+  const double direction = shift == UlpShift::UP ? HUGE_VAL : -HUGE_VAL;
+  std::vector<std::pair<double, double>> pts(nrPts);
+  for (int i = 0; i < nrPts; ++i) {
+    pts[i] = {ULP_PRISM_RADIUS * std::cos(2 * M_PI * i / nrPts),
+              ULP_PRISM_RADIUS * std::sin(2 * M_PI * i / nrPts)};
+  }
+  pts[0] = {ULP_PRISM_RADIUS, 0.0}; // keep the chamfered edge exact
+  for (size_t i = 1; i < pts.size(); ++i) {
+    pts[i].first  = std::nextafter(pts[i].first, direction);
+    pts[i].second = std::nextafter(pts[i].second, direction);
+  }
+  return make_prism(pts, 3.0);
+}
+
+/// Chamfers @p edge of @p prism and checks that a small part was removed
+/// from a valid solid.
+void
+checkSmallValidCut(const Solid &prism, const LineString &edge,
+                   algorithm::ChamferType type)
+{
+  algorithm::ChamferOptions opts;
+  opts.type     = type;
+  opts.radius   = 0.2;
+  opts.segments = 8;
+
+  const double vol_original = vol(prism);
+  auto         result       = algorithm::chamfer(prism, edge, opts);
+  BOOST_REQUIRE(result != nullptr);
+  BOOST_CHECK(result->geometryTypeId() == TYPE_SOLID);
+  BOOST_CHECK(!result->isEmpty());
+  BOOST_CHECK(algorithm::isValid(*result));
+  const double result_vol = vol(*result);
+  BOOST_CHECK_GT(result_vol, 0.95 * vol_original);
+  BOOST_CHECK_LT(result_vol, vol_original);
+}
+
+} // namespace
+
 BOOST_AUTO_TEST_CASE(testChamfer_Prism_UlpPerturbation)
 {
-  const double radius = 2.0;
+  LineString edge;
+  edge.addPoint(Point(ULP_PRISM_RADIUS, 0, 0));
+  edge.addPoint(Point(ULP_PRISM_RADIUS, 0, 3));
 
   for (const int nrPts : {3, 4, 6}) {
-    std::vector<std::pair<double, double>> base(nrPts);
-    for (int i = 0; i < nrPts; ++i) {
-      base[i] = {radius * std::cos(2 * M_PI * i / nrPts),
-                 radius * std::sin(2 * M_PI * i / nrPts)};
-    }
-    base[0] = {radius, 0.0}; // keep the chamfered edge exact
-
-    for (const double direction : {-HUGE_VAL, HUGE_VAL}) {
-      auto pts = base;
-      for (size_t i = 1; i < pts.size(); ++i) {
-        pts[i].first  = std::nextafter(pts[i].first, direction);
-        pts[i].second = std::nextafter(pts[i].second, direction);
-      }
-      auto         prism        = make_prism(pts, 3.0);
-      const double vol_original = vol(*prism);
-
-      LineString edge;
-      edge.addPoint(Point(radius, 0, 0));
-      edge.addPoint(Point(radius, 0, 3));
-
+    for (const UlpShift shift : {UlpShift::DOWN, UlpShift::UP}) {
+      const auto prism = ulpPerturbedPrism(nrPts, shift);
       for (const auto type :
            {algorithm::ChamferType::FLAT, algorithm::ChamferType::ROUND}) {
-        BOOST_TEST_CONTEXT("nrPts=" << nrPts << " direction=" << direction
+        BOOST_TEST_CONTEXT("nrPts=" << nrPts
+                                    << " shift=" << static_cast<int>(shift)
                                     << " type=" << static_cast<int>(type))
         {
-          algorithm::ChamferOptions opts;
-          opts.type     = type;
-          opts.radius   = 0.2;
-          opts.segments = 8;
-
-          auto result = algorithm::chamfer(*prism, edge, opts);
-          BOOST_REQUIRE(result != nullptr);
-          BOOST_CHECK(result->geometryTypeId() == TYPE_SOLID);
-          BOOST_CHECK(algorithm::isValid(*result));
-          BOOST_CHECK_LT(vol(*result), vol_original);
+          checkSmallValidCut(*prism, edge, type);
         }
       }
     }
