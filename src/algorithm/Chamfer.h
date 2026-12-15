@@ -34,12 +34,12 @@ struct ChamferOptions {
   /// Distance from the edge along each face surface.
   /// For FLAT: length of the chamfer leg on the first face.
   /// For ROUND: radius of the circular arc tangent to both faces.
-  /// Must be positive.
+  /// Must be positive and finite.
   double radius = 0.1;
 
   /// Secondary distance for asymmetric FLAT chamfers: leg length on the
-  /// second face. If negative, defaults to @c radius (symmetric chamfer).
-  /// Ignored for ROUND type.
+  /// second face. If negative, defaults to @c radius (symmetric chamfer);
+  /// otherwise must be positive and finite. Ignored for ROUND type.
   double radius_y = -1.0;
 
   /// Number of linear segments approximating the fillet arc (ROUND only).
@@ -90,7 +90,9 @@ struct ChamferOptions {
  *
  * @throws std::invalid_argument If @p solid is not a Solid/PolyhedralSurface.
  * @throws std::invalid_argument If @p edge is not a LineString/MultiLineString.
- * @throws std::invalid_argument If options.radius <= 0.
+ * @throws std::invalid_argument If options.radius is not positive and finite.
+ * @throws std::invalid_argument If options.type is FLAT and
+ *   options.radius_y is zero, NaN or infinite.
  * @throws std::invalid_argument If options.type is ROUND and segments < 1.
  *
  * @note Per-edge errors (not found, concave, angle out of range) are logged

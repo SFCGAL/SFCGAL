@@ -48,10 +48,11 @@ constexpr double TOLERANCE_NEAR_ZERO_LENGTH =
     1e-12; // Length below which a projection is degenerate
 constexpr double PROFILE_MARGIN_SCALE =
     0.1; // Cutter profile extension beyond the faces, relative to radius
-// Origin distance relative to the profile margin. Must differ from 1: with an
-// equal distance, the closing sides of the profile are parallel to the faces
-// (for equal radii, whatever the dihedral angle), and the cutters of two edges
-// sharing a face get coplanar outer faces, which breaks their union at corners.
+// Distance of the profile origin from each face, relative to the largest
+// margin. Above 1, the origin lies farther from each face than the extended
+// curve ends, so no closing side of the profile is parallel to a face: two
+// cutters sharing a face would otherwise get coplanar outer faces, which breaks
+// their union at corners.
 constexpr double PROFILE_ORIGIN_FACTOR = 2.0;
 constexpr double TOLERANCE_DEFAULT_EPSILON =
     EPSILON; // Default tolerance for halfedge matching
@@ -154,10 +155,12 @@ using XY = std::pair<double, double>;
 auto
 extend_beyond(const XY &end_pt, const XY &prev_pt, double margin) -> XY
 {
-  const double dx  = end_pt.first - prev_pt.first;
-  const double dy  = end_pt.second - prev_pt.second;
-  const double len = std::hypot(dx, dy);
-  if (len < TOLERANCE_NEAR_ZERO_LENGTH) {
+  const double dx    = end_pt.first - prev_pt.first;
+  const double dy    = end_pt.second - prev_pt.second;
+  const double len   = std::hypot(dx, dy);
+  const double scale = std::max(std::hypot(end_pt.first, end_pt.second),
+                                std::hypot(prev_pt.first, prev_pt.second));
+  if (!(len > TOLERANCE_NEAR_ZERO_LENGTH * scale)) {
     throw std::invalid_argument("Degenerate chamfer profile segment");
   }
   return {end_pt.first + (margin * dx / len),
@@ -172,23 +175,34 @@ extend_beyond(const XY &end_pt, const XY &prev_pt, double margin) -> XY
 // not profile vertices: each solid face is crossed once, transversally, in the
 // middle of a cutter face. Inside the solid the cut is unchanged.
 auto
-make_cutter_profile(const std::vector<XY> &curve, double margin, double theta_2)
+make_cutter_profile(const std::vector<XY>     &curve,
+                    const std::vector<double> &margins, double theta_2)
     -> std::unique_ptr<Polygon>
 {
   if (curve.size() < 2) {
     throw std::invalid_argument("Cutter profile needs at least 2 points");
   }
+  if (margins.size() != 2) {
+    throw std::invalid_argument("Cutter profile needs one margin per leg");
+  }
 
-  const XY start = extend_beyond(curve.front(), curve[1], margin);
-  const XY end   = extend_beyond(curve.back(), curve[curve.size() - 2], margin);
+  const XY start = extend_beyond(curve.front(), curve[1], margins[0]);
+  const XY end =
+      extend_beyond(curve.back(), curve[curve.size() - 2], margins[1]);
 
-  // Origin outside both faces, along the outward bisector of the normals.
-  // Strictly outside as long as |theta_2| < pi (guaranteed by the opening
-  // angle validation).
-  const double origin_dist = PROFILE_ORIGIN_FACTOR * margin;
-  const double bis_angle   = theta_2 / 2.0;
-  const Point  origin(origin_dist * std::cos(bis_angle),
-                      origin_dist * std::sin(bis_angle), 0);
+  // Origin at distance `offset` from each face, outside both. In the (N, B)
+  // frame face 1 is x = 0 and face 2 has its outward normal at angle theta_2,
+  // so the origin is the intersection of x = offset and
+  // x*cos(theta_2) + y*sin(theta_2) = offset, at distance
+  // offset/sin(opening/2) from the edge: create_cutter_for_edge rejects the
+  // openings below MIN_OPENING_DEG, which bounds it.
+  const double offset =
+      PROFILE_ORIGIN_FACTOR * std::max(margins[0], margins[1]);
+  const double denom = std::sin(theta_2);
+  if (std::abs(denom) < TOLERANCE_NEAR_ZERO_LENGTH) {
+    throw std::invalid_argument("Degenerate dihedral angle for cutter profile");
+  }
+  const Point origin(offset, offset * (1.0 - std::cos(theta_2)) / denom, 0);
 
   std::vector<Point> points;
   points.reserve(curve.size() + 2);
@@ -218,15 +232,22 @@ auto
 create_chamfer_profile_for_angle(double radius_x_val, double radius_y_val,
                                  double theta_2) -> std::unique_ptr<Polygon>
 {
+  if (!(radius_x_val > 0.0) || !(radius_y_val > 0.0)) {
+    throw std::invalid_argument("Chamfer radii must be positive");
+  }
+
   auto [f1_angle, f2_angle] = compute_face_surface_angles(theta_2);
 
   const std::vector<XY> curve{
       {radius_x_val * std::cos(f1_angle), radius_x_val * std::sin(f1_angle)},
       {radius_y_val * std::cos(f2_angle), radius_y_val * std::sin(f2_angle)}};
 
-  const double margin =
-      PROFILE_MARGIN_SCALE * std::min(radius_x_val, radius_y_val);
-  return make_cutter_profile(curve, margin, theta_2);
+  // Each leg extends by a fraction of its own length, so the extension of
+  // the longer leg stays proportional to it on an asymmetric chamfer.
+  return make_cutter_profile(curve,
+                             {PROFILE_MARGIN_SCALE * radius_x_val,
+                              PROFILE_MARGIN_SCALE * radius_y_val},
+                             theta_2);
 }
 
 // Create fillet arc profile parameterized by the angle of n2.
@@ -303,7 +324,8 @@ create_fillet_profile_for_angle(double radius, int segments, double theta_2)
                        center_y + (radius * std::sin(angle)));
   }
 
-  return make_cutter_profile(curve, PROFILE_MARGIN_SCALE * radius, theta_2);
+  const double margin = PROFILE_MARGIN_SCALE * radius;
+  return make_cutter_profile(curve, {margin, margin}, theta_2);
 }
 
 // Compute the signed angle of n2 relative to n1 in the plane perpendicular
@@ -530,8 +552,13 @@ chamfer(const Geometry &solid_geom, const Geometry &edge_geom,
         const ChamferOptions &options) -> std::unique_ptr<Geometry>
 {
   // Validate inputs
-  if (options.radius <= 0.0) {
-    throw std::invalid_argument("Chamfer radius must be positive");
+  if (!std::isfinite(options.radius) || options.radius <= 0.0) {
+    throw std::invalid_argument("Chamfer radius must be positive and finite");
+  }
+  if (options.type == ChamferType::FLAT && !(options.radius_y < 0.0) &&
+      (!std::isfinite(options.radius_y) || options.radius_y == 0.0)) {
+    throw std::invalid_argument("Chamfer radius_y must be positive and "
+                                "finite, or negative to default to radius");
   }
   if (options.type == ChamferType::ROUND && options.segments < 1) {
     throw std::invalid_argument("Fillet segments must be at least 1");
