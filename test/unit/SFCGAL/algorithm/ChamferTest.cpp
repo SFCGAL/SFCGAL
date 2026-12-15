@@ -557,6 +557,65 @@ BOOST_AUTO_TEST_CASE(testChamfer_LShape_ContourMiterJoin)
   BOOST_CHECK_LT(vol(*result), vol(*l_shape));
 }
 
+/**
+ * A multi-segment path is validated segment by segment: the bottom edge
+ * (2,1,0)->(1,1,0) is convex and chamfered alone, but followed by the reflex
+ * vertical edge (1,1,0)->(1,1,1) the whole path is skipped.
+ */
+BOOST_AUTO_TEST_CASE(testChamfer_LShape_MixedConvexConcavePath)
+{
+  auto l_shape = io::readWkt(lShapeWkt());
+
+  algorithm::ChamferOptions opts;
+  opts.type   = algorithm::ChamferType::FLAT;
+  opts.radius = 0.1;
+
+  auto convexOnly   = io::readWkt("LINESTRING Z (2 1 0,1 1 0)");
+  auto prefixResult = algorithm::chamfer(*l_shape, *convexOnly, opts);
+  BOOST_REQUIRE(prefixResult != nullptr);
+  BOOST_CHECK_LT(vol(*prefixResult), vol(*l_shape));
+
+  auto reflexSecond = io::readWkt("LINESTRING Z (2 1 0,1 1 0,1 1 1)");
+  auto result       = algorithm::chamfer(*l_shape, *reflexSecond, opts);
+
+  BOOST_REQUIRE(result != nullptr);
+  BOOST_CHECK(result->geometryTypeId() == TYPE_SOLID);
+  BOOST_CHECK(algorithm::isValid(*result));
+  BOOST_CHECK_CLOSE(vol(*result), vol(*l_shape), 1e-10);
+}
+
+/**
+ * The opening angle is validated for every segment: the top edge
+ * (4,0,1)->(2,0.05,1) is at 90 degrees and chamfered alone, but followed by
+ * the apex edge, at about 177 degrees (above the 175 degree maximum), the
+ * whole path is skipped.
+ */
+BOOST_AUTO_TEST_CASE(testChamfer_OpeningAngleCheckedPerSegment)
+{
+  // Cross-section (0,0)->(4,0)->(2,0.05): apex opening about 177 degrees,
+  // top and bottom edges at 90 degrees.
+  auto flat = make_prism({{0, 0}, {4, 0}, {2, 0.05}}, 1.0);
+  BOOST_REQUIRE(algorithm::isValid(*flat));
+
+  algorithm::ChamferOptions opts;
+  opts.type   = algorithm::ChamferType::FLAT;
+  opts.radius = 0.01;
+
+  LineString topEdge;
+  topEdge.addPoint(Point(4, 0, 1));
+  topEdge.addPoint(Point(2, 0.05, 1));
+  auto topResult = algorithm::chamfer(*flat, topEdge, opts);
+  BOOST_REQUIRE(topResult != nullptr);
+  BOOST_CHECK_LT(vol(*topResult), vol(*flat));
+
+  LineString topThenApex(topEdge);
+  topThenApex.addPoint(Point(2, 0.05, 0));
+  auto mixedResult = algorithm::chamfer(*flat, topThenApex, opts);
+  BOOST_REQUIRE(mixedResult != nullptr);
+  BOOST_CHECK(algorithm::isValid(*mixedResult));
+  BOOST_CHECK_CLOSE(vol(*mixedResult), vol(*flat), 1e-10);
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // SECTION E: Non-rectangular polygon (chevron)
 // ═══════════════════════════════════════════════════════════════════════════
