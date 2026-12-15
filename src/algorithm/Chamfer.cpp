@@ -3,6 +3,8 @@
 
 #include "SFCGAL/algorithm/Chamfer.h"
 
+#include <boost/format.hpp>
+
 #include "SFCGAL/algorithm/Sweep.h"
 #include "SFCGAL/algorithm/collectionHomogenize.h"
 #include "SFCGAL/algorithm/difference.h"
@@ -24,6 +26,7 @@
 
 #include "SFCGAL/detail/tools/Log.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -374,9 +377,9 @@ compute_n2_angle(const Vector_3 &edge_dir, const Vector_3 &normal_1,
 }
 
 // Create the cutter solid for a single LineString edge path.
-// Finds the halfedge for the first segment, checks convexity, computes
-// dihedral angle, builds the cutting profile, and sweeps it along the path.
-// Throws std::invalid_argument on validation failure.
+// Validates every segment of the path against the triangulated mesh, builds
+// the cutting profile from the dihedral angle of the first segment, and sweeps
+// it along the path. Throws std::invalid_argument on validation failure.
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 auto
 create_cutter_for_edge(const Surface_mesh_3 &mesh, const LineString &edge,
@@ -387,64 +390,79 @@ create_cutter_for_edge(const Surface_mesh_3 &mesh, const LineString &edge,
     throw std::invalid_argument("Edge must have at least 2 points");
   }
 
-  // Get first segment of edge for orientation and dihedral properties.
-  // We assume the dihedral angle and incident faces are compatible along
-  // the entire path.
-  const Point_3 start_pt = edge.pointN(0).toPoint_3();
-  const Point_3 end_pt   = edge.pointN(1).toPoint_3();
+  // Every segment of the path must be a convex mesh edge whose opening angle
+  // is in the supported range: the first segment alone fixes the profile
+  // frame, and a later segment is swept with it.
+  Surface_mesh_3::Halfedge_index first_halfedge =
+      Surface_mesh_3::null_halfedge();
+  for (std::size_t i = 0; i + 1 < edge.numPoints(); ++i) {
+    const auto seg_halfedge =
+        find_halfedge(mesh, edge.pointN(i).toPoint_3(),
+                      edge.pointN(i + 1).toPoint_3(), options.epsilon);
+    if (seg_halfedge == Surface_mesh_3::null_halfedge()) {
+      throw std::invalid_argument(
+          (boost::format("Edge segment %s not found in solid mesh. Ensure the "
+                         "edge coincides with a mesh edge.") %
+           i)
+              .str());
+    }
 
-  // Find corresponding halfedge in mesh
-  const auto halfedge_desc =
-      find_halfedge(mesh, start_pt, end_pt, options.epsilon);
-  if (halfedge_desc == Surface_mesh_3::null_halfedge()) {
-    throw std::invalid_argument("Edge not found in solid mesh. "
-                                "Ensure the edge coincides with a mesh edge.");
-  }
+    const auto seg_opposite = mesh.opposite(seg_halfedge);
+    const auto seg_face_1   = mesh.face(seg_halfedge);
+    const auto seg_face_2   = mesh.face(seg_opposite);
+    if (seg_face_1 == Surface_mesh_3::null_face() ||
+        seg_face_2 == Surface_mesh_3::null_face()) {
+      throw std::invalid_argument(
+          (boost::format(
+               "Edge segment %s is not shared by two faces (boundary edge?)") %
+           i)
+              .str());
+    }
+    const Vector_3 seg_normal_1 = PMP::compute_face_normal(seg_face_1, mesh);
+    const Vector_3 seg_normal_2 = PMP::compute_face_normal(seg_face_2, mesh);
 
-  // Get the two incident faces
-  const auto face_1 = mesh.face(halfedge_desc);
-  const auto face_2 = mesh.face(mesh.opposite(halfedge_desc));
+    // Convex when the third vertex of each incident triangle lies on the
+    // inner side of the other triangle's plane.
+    const Point_3 &seg_source = mesh.point(mesh.source(seg_halfedge));
+    const Vector_3 to_third_1 =
+        mesh.point(mesh.target(mesh.next(seg_halfedge))) - seg_source;
+    const Vector_3 to_third_2 =
+        mesh.point(mesh.target(mesh.next(seg_opposite))) - seg_source;
+    if (CGAL::to_double(to_third_2 * seg_normal_1) > 0.0 ||
+        CGAL::to_double(to_third_1 * seg_normal_2) > 0.0) {
+      throw std::invalid_argument(
+          (boost::format("Edge segment %s is concave (reflex). Chamfer is only "
+                         "supported on "
+                         "convex edges.") %
+           i)
+              .str());
+    }
 
-  if (face_1 == Surface_mesh_3::null_face() ||
-      face_2 == Surface_mesh_3::null_face()) {
-    throw std::invalid_argument(
-        "Edge is not shared by two faces (boundary edge?)");
-  }
+    // Opening angle = pi - angle between the outward normals
+    const double opening =
+        M_PI - std::acos(std::clamp(
+                   CGAL::to_double(seg_normal_1 * seg_normal_2), -1.0, 1.0));
+    const double opening_deg = opening * 180.0 / M_PI;
+    if (opening_deg < MIN_OPENING_DEG || opening_deg > MAX_OPENING_DEG) {
+      throw std::invalid_argument(
+          (boost::format(
+               "Edge segment %s opening angle %s° is outside the supported "
+               "range [%s°, %s°].") %
+           i % opening_deg % MIN_OPENING_DEG % MAX_OPENING_DEG)
+              .str());
+    }
 
-  // Compute face normals using CGAL PMP
-  const Vector_3 normal_1 = PMP::compute_face_normal(face_1, mesh);
-  const Vector_3 normal_2 = PMP::compute_face_normal(face_2, mesh);
-
-  // Reject concave (reflex) edges: the opposite vertex of face_1 must lie
-  // on the interior side of face_2's plane (dot with normal_2 < 0).
-  {
-    const auto     vertex_opp = mesh.target(mesh.next(halfedge_desc));
-    const Vector_3 to_opp     = mesh.point(vertex_opp) - start_pt;
-    if (CGAL::to_double(to_opp * normal_2) >= 0.0) {
-      throw std::invalid_argument("Edge is concave (reflex). "
-                                  "Chamfer is only supported on convex edges.");
+    if (i == 0) {
+      first_halfedge = seg_halfedge;
     }
   }
 
-  // Compute dihedral angle between faces (angle between outward normals)
-  const double dot_val       = CGAL::to_double(normal_1 * normal_2);
-  const double alpha         = std::acos(std::clamp(dot_val, -1.0, 1.0));
-  const double opening_angle = M_PI - alpha;
-
-  // Validate opening angle range
-  constexpr double MIN_OPENING = MIN_OPENING_DEG * M_PI / 180.0;
-  constexpr double MAX_OPENING = MAX_OPENING_DEG * M_PI / 180.0;
-
-  if (opening_angle < MIN_OPENING) {
-    throw std::invalid_argument("Edge opening angle too small (" +
-                                std::to_string(opening_angle * 180.0 / M_PI) +
-                                "°). Minimum supported: 10°.");
-  }
-  if (opening_angle > MAX_OPENING) {
-    throw std::invalid_argument("Edge opening angle too large (" +
-                                std::to_string(opening_angle * 180.0 / M_PI) +
-                                "°). Maximum supported: 170°.");
-  }
+  const Point_3  start_pt = edge.pointN(0).toPoint_3();
+  const Point_3  end_pt   = edge.pointN(1).toPoint_3();
+  const Vector_3 normal_1 =
+      PMP::compute_face_normal(mesh.face(first_halfedge), mesh);
+  const Vector_3 normal_2 =
+      PMP::compute_face_normal(mesh.face(mesh.opposite(first_halfedge)), mesh);
 
   // Compute continuous angle of normal_2 in the local frame
   const Vector_3 edge_dir = SFCGAL::normalizeVector(end_pt - start_pt);

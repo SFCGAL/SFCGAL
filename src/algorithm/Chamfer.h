@@ -66,20 +66,26 @@ struct ChamferOptions {
  * along the edge, and subtracts the result from the solid.
  *
  * **Multi-edge:** When a MultiLineString or multi-segment LineString is given,
- * each segment is processed independently (each mesh edge has its own dihedral
- * angle). The individual cutters are unioned before a single boolean
- * difference.
+ * each LineString is processed as one path: every segment must be a convex
+ * mesh edge with an opening angle in the supported range, and the profile
+ * frame (incident faces, dihedral angle) is taken from the first segment. The
+ * individual cutters are unioned before a single boolean difference.
  *
- * **Silent skipping:** Edges that fail validation (not found in mesh, concave,
- * angle out of range) are skipped with a warning log, not thrown as exceptions.
- * If all edges are skipped, the original solid is returned unmodified.
+ * **Silent skipping:** A LineString that fails validation (segment not found
+ * in mesh, reflex segment, opening angle of a segment out of range) is
+ * skipped as a whole with a warning log, not thrown as exceptions. If all
+ * LineStrings are skipped, the original solid is returned unmodified. Each
+ * LineString of a MultiLineString is independent.
  *
  * @par Limitations
- * - Opening angle must be between ~10° and ~170°. Edges outside this range
- *   are skipped.
+ * - The opening angle of every segment must be between 5° and 175°
+ *   (inclusive). A later segment whose opening differs from the first one's
+ *   is still cut with the profile of the first segment.
  * - Reflex (concave) edges are skipped.
- * - Both incident faces must be planar.
- * - The radius must be small enough that the cutter fits within the faces.
+ * - The solid is triangulated first; incident faces are mesh triangles, so
+ *   no planarity of the original patches is required or checked.
+ * - There is no validated upper bound on radius versus face size: an
+ *   oversized cutter can swallow the solid (empty result, no warning).
  * - Edges spanning multiple continuous segments on non-axis-aligned geometries
  * may fail.
  *
