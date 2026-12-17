@@ -3,6 +3,13 @@
 
 #include "SFCGAL/algorithm/surfaceSimplification.h"
 
+#include "SFCGAL/version.h"
+
+// This include is missing in CGAL < 6.2.2 with Boost 1.93
+#if SFCGAL_CGAL_VERSION_NUM < SFCGAL_CGAL_COMPUTE_VERSION(6, 2, 2)
+  #include <boost/scoped_ptr.hpp>
+#endif
+
 #include "SFCGAL/GeometryCollection.h"
 #include "SFCGAL/Kernel.h"
 #include "SFCGAL/MultiSolid.h"
