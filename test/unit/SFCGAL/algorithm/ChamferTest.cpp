@@ -616,6 +616,50 @@ BOOST_AUTO_TEST_CASE(testChamfer_OpeningAngleCheckedPerSegment)
   BOOST_CHECK_CLOSE(vol(*mixedResult), vol(*flat), 1e-10);
 }
 
+/**
+ * The part of the cutter outside the solid must not reach a neighbouring
+ * wall. The U-shaped prism has a left wall whose convex edge (1,2) is
+ * chamfered or filleted with r = 0.5, and a right wall 0.05 away
+ * (x = 1.05). Only the corner is removed: a triangle of legs r for FLAT, the
+ * square of side r minus the polygonal quarter disc of the fillet for ROUND.
+ */
+BOOST_AUTO_TEST_CASE(testChamfer_UShape_NeighbouringWallUntouched)
+{
+  auto u_shape = make_prism(
+      {{0, 0}, {3, 0}, {3, 3}, {1.05, 3}, {1.05, 1}, {1, 1}, {1, 2}, {0, 2}},
+      1.0);
+  BOOST_REQUIRE(algorithm::isValid(*u_shape));
+
+  LineString edge;
+  edge.addPoint(Point(1, 2, 0));
+  edge.addPoint(Point(1, 2, 1));
+
+  const double radius   = 0.5;
+  const int    segments = 8;
+  const double flatCut  = 0.5 * radius * radius;
+  const double roundCut =
+      (radius * radius) -
+      (0.5 * segments * radius * radius * std::sin(M_PI / (2.0 * segments)));
+
+  for (const auto type :
+       {algorithm::ChamferType::FLAT, algorithm::ChamferType::ROUND}) {
+    BOOST_TEST_CONTEXT("type=" << static_cast<int>(type))
+    {
+      algorithm::ChamferOptions opts;
+      opts.type     = type;
+      opts.radius   = radius;
+      opts.segments = segments;
+
+      auto result = algorithm::chamfer(*u_shape, edge, opts);
+      BOOST_REQUIRE(result != nullptr);
+      BOOST_CHECK(algorithm::isValid(*result));
+      const double cut =
+          type == algorithm::ChamferType::FLAT ? flatCut : roundCut;
+      BOOST_CHECK_CLOSE(vol(*result), vol(*u_shape) - cut, 1e-6);
+    }
+  }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // SECTION E: Non-rectangular polygon (chevron)
 // ═══════════════════════════════════════════════════════════════════════════

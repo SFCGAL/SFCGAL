@@ -48,8 +48,14 @@ namespace {
 // Thresholds for numerical comparisons
 constexpr double TOLERANCE_NEAR_ZERO_LENGTH =
     1e-12; // Length below which a projection is degenerate
-constexpr double PROFILE_MARGIN_SCALE =
-    0.1; // Cutter profile extension beyond the faces, relative to radius
+// Cutter profile extension beyond the faces, relative to the radius (to each
+// radius for an asymmetric chamfer). The part of the cutter outside the solid
+// reaches PROFILE_ORIGIN_FACTOR * PROFILE_MARGIN_SCALE * radius /
+// sin(opening / 2) from the edge, where it can cut a neighbouring wall. The
+// extension also sets the length of the edges the cutter leaves where it
+// crosses the end faces of the solid, which must stay far above the sliver
+// bound of the boolean operations.
+constexpr double PROFILE_MARGIN_SCALE = 0.01;
 // Distance of the profile origin from each face, relative to the largest
 // margin. Above 1, the origin lies farther from each face than the extended
 // curve ends, so no closing side of the profile is parallel to a face: two
