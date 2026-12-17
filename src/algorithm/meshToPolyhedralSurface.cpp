@@ -145,7 +145,7 @@ meshToPolyhedralSurface(const Polyhedron_3 &mesh, const Kernel::FT &epsAngle,
 
 auto
 meshToPolyhedralSurface(const detail::MarkedPolyhedron &mesh,
-                        const Kernel::FT               &epsAngle, const Kernel::FT &epsDist)
+                        const Kernel::FT &epsAngle, const Kernel::FT &epsDist)
     -> std::unique_ptr<PolyhedralSurface>
 {
   return meshToPolyhedralSurfaceImpl(mesh, epsAngle, epsDist);
