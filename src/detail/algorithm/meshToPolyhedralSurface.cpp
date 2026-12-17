@@ -66,13 +66,13 @@ areCoplanarFaces(const MeshType &mesh, FaceIndex<MeshType> face1,
 
   // Test if every vertex of face2 lies in the plane of face1:
   //   (n1.(pt - pt0))^2 <= epsDist^2 * |n1|^2
-  auto           vertexPointMap = get(CGAL::vertex_point, mesh);
-  const Point_3 &pt0 = get(vertexPointMap, source(halfedge(face1, mesh), mesh));
+  auto          vertexPointMap = get(CGAL::vertex_point, mesh);
+  const Point_3 pt0 = get(vertexPointMap, source(halfedge(face1, mesh), mesh));
   const Kernel::FT maxDistSq = epsDist * epsDist * len1Sq;
   auto halfedges = CGAL::halfedges_around_face(halfedge(face2, mesh), mesh);
   return std::all_of(
       halfedges.begin(), halfedges.end(), [&](auto halfedge) -> auto {
-        const Point_3   &pt      = get(vertexPointMap, source(halfedge, mesh));
+        const Point_3    pt      = get(vertexPointMap, source(halfedge, mesh));
         const Kernel::FT dotProj = normal1 * (pt - pt0);
         return dotProj * dotProj <= maxDistSq;
       });
