@@ -15,6 +15,7 @@
 #include "SFCGAL/algorithm/difference.h"
 #include "SFCGAL/algorithm/eliminateSlivers.h"
 #include "SFCGAL/algorithm/intersection.h"
+#include "SFCGAL/algorithm/isClosed.h"
 #include "SFCGAL/algorithm/isValid.h"
 #include "SFCGAL/algorithm/union.h"
 #include "SFCGAL/algorithm/volume.h"
@@ -23,6 +24,8 @@
 #include "SFCGAL/primitive3d/Cylinder.h"
 
 #include <CGAL/Polygon_mesh_processing/self_intersections.h>
+#include <CGAL/boost/graph/Euler_operations.h>
+#include <CGAL/boost/graph/generators.h>
 #include <CGAL/number_utils.h>
 
 #include <array>
@@ -106,6 +109,31 @@ roundedCylinders() -> RoundedCylinders
   inner->round(scale);
   return {.outer = Solid(outer->as<PolyhedralSurface>()),
           .inner = Solid(inner->as<PolyhedralSurface>())};
+}
+
+/// Positions of the vertices of a mesh, in the order the mesh stores them.
+auto
+vertexPoints(const detail::MarkedPolyhedron &mesh)
+    -> std::vector<Kernel::Point_3>
+{
+  std::vector<Kernel::Point_3> points;
+  for (const auto &vertex : vertices(mesh)) {
+    points.push_back(vertex->point());
+  }
+  return points;
+}
+
+/// The eight walls of a 4 x 4 x 1 box pierced by a vertical 2 x 2 hole, as
+/// WKT patches: the four outer sides and the four sides of the hole. The
+/// bottom (z = 0) and top (z = 1) patches, which carry the hole as an
+/// interior ring, are left to the caller.
+auto
+piercedBoxWalls() -> std::string
+{
+  return "((0 0 0,4 0 0,4 0 1,0 0 1,0 0 0)),((4 0 0,4 4 0,4 4 1,4 0 1,4 0 0)),"
+         "((4 4 0,0 4 0,0 4 1,4 4 1,4 4 0)),((0 4 0,0 0 0,0 0 1,0 4 1,0 4 0)),"
+         "((1 1 0,1 1 1,3 1 1,3 1 0,1 1 0)),((3 1 0,3 1 1,3 3 1,3 3 0,3 1 0)),"
+         "((3 3 0,3 3 1,1 3 1,1 3 0,3 3 0)),((1 3 0,1 3 1,1 1 1,1 1 0,1 3 0))";
 }
 
 } // namespace
@@ -260,6 +288,101 @@ BOOST_AUTO_TEST_CASE(testCollapseSliversKeepsTheMeshWhenTheRepairIntersects)
 }
 
 /**
+ * The repair works on triangle meshes only. This cube has one edge split
+ * 0.01 from a corner, and the corner cut off each of the two faces around
+ * that edge: two needle triangles among six quads. In a triangle mesh the
+ * needles would be collapsed; here the mesh is left alone.
+ */
+BOOST_AUTO_TEST_CASE(testCollapseSliversLeavesANonTriangleMeshAlone)
+{
+  using Point_3 = Kernel::Point_3;
+  detail::MarkedPolyhedron mesh;
+  CGAL::make_hexahedron(Point_3(0, 0, 0), Point_3(10, 0, 0), Point_3(10, 10, 0),
+                        Point_3(0, 10, 0), Point_3(0, 10, 10),
+                        Point_3(0, 0, 10), Point_3(10, 0, 10),
+                        Point_3(10, 10, 10), mesh);
+
+  const auto    edge      = *halfedges(mesh).begin();
+  const Point_3 edgeStart = source(edge, mesh)->point();
+  const Point_3 edgeEnd   = target(edge, mesh)->point();
+  const auto    toNew     = CGAL::Euler::split_edge(edge, mesh);
+
+  // toNew ends at the new vertex. Each split_face cuts the triangle that
+  // holds the short edge off one of the two faces around it.
+  target(toNew, mesh)->point() = edgeStart + (edgeEnd - edgeStart) / 1000;
+  CGAL::Euler::split_face(toNew, prev(prev(toNew, mesh), mesh), mesh);
+  CGAL::Euler::split_face(next(opposite(toNew, mesh), mesh),
+                          opposite(edge, mesh), mesh);
+  BOOST_REQUIRE(mesh.is_valid());
+  BOOST_REQUIRE_EQUAL(mesh.size_of_facets(), 8U);
+  BOOST_REQUIRE_EQUAL(mesh.size_of_vertices(), 9U);
+  const std::vector<Kernel::Point_3> pointsBefore = vertexPoints(mesh);
+
+  BOOST_CHECK(!detail::algorithm::collapseSlivers(mesh, 0.1));
+
+  BOOST_CHECK_EQUAL(mesh.size_of_facets(), 8U);
+  BOOST_CHECK(vertexPoints(mesh) == pointsBefore);
+}
+
+/**
+ * A needle that CGAL does not collapse stays in place. Two faces of this
+ * tetrahedron are needles on its edge of 0.01. Collapsing an edge of a
+ * tetrahedron would leave two faces on the same three vertices: CGAL keeps
+ * the edge, and the mesh keeps its four faces and its vertices.
+ */
+BOOST_AUTO_TEST_CASE(testCollapseSliversKeepsANeedleThatResists)
+{
+  using Point_3 = Kernel::Point_3;
+  detail::MarkedPolyhedron mesh;
+  CGAL::make_tetrahedron(Point_3(0, 0, 0), Point_3(0.01, 0, 0),
+                         Point_3(5, 10, 0), Point_3(5, 5, 10), mesh);
+  const std::vector<Kernel::Point_3> pointsBefore = vertexPoints(mesh);
+
+  detail::algorithm::collapseSlivers(mesh, 0.1);
+
+  BOOST_CHECK_EQUAL(mesh.size_of_facets(), 4U);
+  BOOST_CHECK(vertexPoints(mesh) == pointsBefore);
+}
+
+/**
+ * A mesh that already intersects itself keeps a repair that adds no
+ * intersecting pair. The tented tetrahedron of
+ * testCollapseSliversKeepsTheMeshWhenTheRepairIntersects, without the
+ * obstacle under its tent, collapses cleanly: v onto u. A second closed
+ * tetrahedron crosses its slanted face, far from the tent: three of its
+ * faces cut that face before the repair, and the same three after it.
+ */
+BOOST_AUTO_TEST_CASE(testCollapseSliversKeepsTheRepairOfAMeshThatIntersects)
+{
+  std::unique_ptr<Geometry> const surface(
+      io::readWkt("POLYHEDRALSURFACE Z ("
+                  "((0.001 0.001 0.001,10 0 0,0 10 0,0.001 0.001 0.001)),"
+                  "((0 0 0,10 0 0,0.001 0.001 0.001,0 0 0)),"
+                  "((0 0 0,0.001 0.001 0.001,0 10 0,0 0 0)),"
+                  "((0 0 0,0 10 0,0 0 -10,0 0 0)),"
+                  "((0 0 0,0 0 -10,10 0 0,0 0 0)),"
+                  "((10 0 0,0 0 -10,0 10 0,10 0 0)),"
+                  "((2.9 2.9 -4.1,3.3 2.9 -4.1,2.9 3.3 -4.1,2.9 2.9 -4.1)),"
+                  "((2.9 2.9 -4.1,2.9 3.3 -4.1,2.9 2.9 -4.5,2.9 2.9 -4.1)),"
+                  "((2.9 3.3 -4.1,3.3 2.9 -4.1,2.9 2.9 -4.5,2.9 3.3 -4.1)),"
+                  "((3.3 2.9 -4.1,2.9 2.9 -4.1,2.9 2.9 -4.5,3.3 2.9 -4.1)))"));
+
+  auto mesh = surface->as<PolyhedralSurface>()
+                  .toPolyhedron_3<detail::MarkedPolyhedron>();
+  BOOST_REQUIRE(mesh != nullptr);
+  BOOST_REQUIRE_EQUAL(mesh->size_of_facets(), 10U);
+  BOOST_REQUIRE_EQUAL(mesh->size_of_vertices(), 9U);
+  BOOST_REQUIRE(CGAL::Polygon_mesh_processing::does_self_intersect(*mesh));
+
+  BOOST_CHECK(detail::algorithm::collapseSlivers(*mesh, 0.01));
+
+  // The edge u-v is gone, with the two needles that shared it
+  BOOST_CHECK_EQUAL(mesh->size_of_facets(), 8U);
+  BOOST_CHECK_EQUAL(mesh->size_of_vertices(), 8U);
+  BOOST_CHECK(CGAL::Polygon_mesh_processing::does_self_intersect(*mesh));
+}
+
+/**
  * Rounding the coordinates before the operation breaks the exact incidences
  * the two cylinders had, and the corefinement then lands its intersection
  * points a rounding away from the vertices they used to meet. Those slivers
@@ -356,6 +479,111 @@ BOOST_AUTO_TEST_CASE(testEliminateSliversUnfoldsACollinearFold)
   BOOST_CHECK(algorithm::isValid(*repaired));
   BOOST_CHECK_EQUAL(algorithm::volume(repaired->as<Solid>()), Kernel::FT(1));
 }
+
+/**
+ * The rings of a hole are cleaned like the exterior ring. The bottom of this
+ * pierced box carries the hole with one of its corners written twice, and a
+ * second interior ring folded onto itself, which is dropped.
+ */
+BOOST_AUTO_TEST_CASE(testEliminateSliversCleansTheRingsOfAHole)
+{
+  std::unique_ptr<Geometry> const box(io::readWkt(
+      "SOLID Z ((((0 0 0,0 4 0,4 4 0,4 0 0,0 0 0),"
+      "(1 1 0,3 1 0,3 1 0,3 3 0,1 3 0,1 1 0),"
+      "(0.5 0.5 0,0.6 0.6 0,0.6 0.6 0,0.5 0.5 0)),"
+      "((0 0 1,4 0 1,4 4 1,0 4 1,0 0 1),(1 1 1,1 3 1,3 3 1,3 1 1,1 1 1))," +
+      piercedBoxWalls() + "))"));
+  BOOST_REQUIRE(!algorithm::isValid(*box));
+
+  std::unique_ptr<Geometry> const repaired = algorithm::eliminateSlivers(*box);
+  BOOST_REQUIRE(repaired->geometryTypeId() == TYPE_SOLID);
+  BOOST_CHECK(algorithm::isValid(*repaired));
+  BOOST_CHECK_EQUAL(algorithm::volume(repaired->as<Solid>()), Kernel::FT(12));
+}
+
+/**
+ * Two needles folded onto the same edge leave two apexes on it, (1 0 1) and
+ * (3 0 1), which the front face does not carry. Both are inserted into its
+ * edge (4 0 1)-(0 0 1), in the order of that edge, and the rings of the hole
+ * go through the same insertion untouched.
+ */
+BOOST_AUTO_TEST_CASE(testEliminateSliversUnfoldsTwoFoldsOnOneEdge)
+{
+  std::unique_ptr<Geometry> const box(
+      io::readWkt("SOLID Z ((((0 0 0,0 4 0,4 4 0,4 0 0,0 0 0),(1 1 0,3 1 0,3 3 "
+                  "0,1 3 0,1 1 0)),"
+                  "((0 0 1,1 0 1,3 0 1,4 0 1,4 4 1,0 4 1,0 0 1),"
+                  "(1 1 1,1 3 1,3 3 1,3 1 1,1 1 1)),"
+                  "((0 0 1,4 0 1,1 0 1,0 0 1)),((1 0 1,4 0 1,3 0 1,1 0 1))," +
+                  piercedBoxWalls() + "))"));
+  BOOST_REQUIRE(!algorithm::isValid(*box));
+
+  std::unique_ptr<Geometry> const repaired = algorithm::eliminateSlivers(*box);
+  BOOST_REQUIRE(repaired->geometryTypeId() == TYPE_SOLID);
+  BOOST_CHECK(algorithm::isValid(*repaired));
+  BOOST_CHECK_EQUAL(algorithm::volume(repaired->as<Solid>()), Kernel::FT(12));
+}
+
+/**
+ * A surface that is not the shell of a Solid is repaired as well, and comes
+ * back as a PolyhedralSurface: the cube of
+ * testEliminateSliversUnfoldsACollinearFold, and a triangulated tetrahedron
+ * carrying a triangle folded onto one of its edges.
+ */
+BOOST_AUTO_TEST_CASE(testEliminateSliversRepairsABareSurface)
+{
+  std::unique_ptr<Geometry> const cube(
+      io::readWkt("POLYHEDRALSURFACE Z (((0 0 0,0 1 0,1 1 0,1 0 0,0 0 0)),"
+                  "((0 0 1,0.5 0 1,1 0 1,1 1 1,0 1 1,0 0 1)),"
+                  "((0 0 0,1 0 0,1 0 1,0 0 1,0 0 0)),"
+                  "((0 0 1,1 0 1,0.5 0 1,0 0 1)),"
+                  "((1 0 0,1 1 0,1 1 1,1 0 1,1 0 0)),"
+                  "((1 1 0,0 1 0,0 1 1,1 1 1,1 1 0)),"
+                  "((0 1 0,0 0 0,0 0 1,0 1 1,0 1 0)))"));
+  BOOST_REQUIRE(!algorithm::isClosed(*cube));
+
+  std::unique_ptr<Geometry> const repairedCube =
+      algorithm::eliminateSlivers(*cube);
+  BOOST_REQUIRE(repairedCube->geometryTypeId() == TYPE_POLYHEDRALSURFACE);
+  BOOST_CHECK(algorithm::isValid(*repairedCube));
+  BOOST_CHECK(algorithm::isClosed(*repairedCube));
+  BOOST_CHECK_EQUAL(
+      algorithm::volume(Solid(repairedCube->as<PolyhedralSurface>())),
+      Kernel::FT(1));
+
+  std::unique_ptr<Geometry> const tin(
+      io::readWkt("TIN Z (((0 0 0,0 1 0,1 0 0,0 0 0)),"
+                  "((0 0 0,1 0 0,0 0 1,0 0 0)),"
+                  "((0 0 0,0 0 1,0 1 0,0 0 0)),"
+                  "((1 0 0,0 1 0,0 0 1,1 0 0)),"
+                  "((0 0 0,1 0 0,1 0 0,0 0 0)))"));
+  BOOST_REQUIRE(tin->geometryTypeId() == TYPE_TRIANGULATEDSURFACE);
+
+  std::unique_ptr<Geometry> const repairedTin =
+      algorithm::eliminateSlivers(*tin);
+  BOOST_REQUIRE(repairedTin->geometryTypeId() == TYPE_POLYHEDRALSURFACE);
+  BOOST_CHECK(algorithm::isValid(*repairedTin));
+  BOOST_CHECK(algorithm::isClosed(*repairedTin));
+  BOOST_CHECK_EQUAL(repairedTin->as<PolyhedralSurface>().numPatches(), 4U);
+}
+
+/// A shell made of folded patches only has nothing left to rebuild: the
+/// repair raises instead of returning an empty geometry.
+BOOST_AUTO_TEST_CASE(testEliminateSliversThrowsWhenAShellRepairsToEmpty)
+{
+  std::unique_ptr<Geometry> const surface(
+      io::readWkt("POLYHEDRALSURFACE Z (((0 0 0,1 0 0,1 0 0,0 0 0)))"));
+  BOOST_REQUIRE(!surface->isEmpty());
+  BOOST_CHECK_THROW(algorithm::eliminateSlivers(*surface),
+                    GeometryInvalidityException);
+
+  std::unique_ptr<Geometry> const solid(
+      io::readWkt("SOLID Z ((((0 0 0,1 0 0,1 0 0,0 0 0))))"));
+  BOOST_REQUIRE(!solid->isEmpty());
+  BOOST_CHECK_THROW(algorithm::eliminateSlivers(*solid),
+                    GeometryInvalidityException);
+}
+
 /// A cap is a flat triangle, not a needle: only the negligible ones may be
 /// flipped, so a wide one has to survive untouched.
 BOOST_AUTO_TEST_CASE(testEliminateSliversKeepsAWideCap)
