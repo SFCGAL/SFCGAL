@@ -490,7 +490,7 @@ operator==(const Geometry &geomA, const Geometry &geomB) -> bool;
  * casted pointer.
  */
 template <typename Derived>
-SFCGAL_API auto inline geom_unique_ptr_as(std::unique_ptr<Geometry> &&geometry)
+auto inline geom_unique_ptr_as(std::unique_ptr<Geometry> &&geometry)
     -> std::unique_ptr<Derived>
 {
   BOOST_ASSERT(geometry->is<Derived>());
