@@ -797,6 +797,33 @@ BOOST_AUTO_TEST_CASE(testChamfer_Error_EdgeNotFound)
   BOOST_CHECK(result != nullptr);
 }
 
+/**
+ * An edge on the rim of an open surface has a single incident face, hence no
+ * dihedral angle: it is skipped, and the surface comes back as it was.
+ */
+BOOST_AUTO_TEST_CASE(testChamfer_OpenSurface_BoundaryEdge_Skipped)
+{
+  // Unit cube without its top
+  auto open_box =
+      io::readWkt("POLYHEDRALSURFACE Z (((0 0 0,0 1 0,1 1 0,1 0 0,0 0 0)),"
+                  "((0 0 0,1 0 0,1 0 1,0 0 1,0 0 0)),"
+                  "((1 0 0,1 1 0,1 1 1,1 0 1,1 0 0)),"
+                  "((1 1 0,0 1 0,0 1 1,1 1 1,1 1 0)),"
+                  "((0 1 0,0 0 0,0 0 1,0 1 1,0 1 0)))");
+
+  LineString rim;
+  rim.addPoint(Point(0, 0, 1));
+  rim.addPoint(Point(1, 0, 1));
+
+  algorithm::ChamferOptions opts;
+  opts.radius = 0.1;
+
+  auto result = algorithm::chamfer(*open_box, rim, opts);
+
+  BOOST_REQUIRE(result != nullptr);
+  BOOST_CHECK_EQUAL(result->asText(), open_box->asText());
+}
+
 BOOST_AUTO_TEST_CASE(testChamferRealCoordinates)
 {
   std::string inputData(SFCGAL_TEST_DIRECTORY);
