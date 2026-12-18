@@ -40,21 +40,15 @@ withoutRepeatedPoints(const LineString &ring) -> LineString
   return result;
 }
 
-/// Reports whether all the points of a ring lie on one line.
+/// Reports whether all the points of a ring lie on one line. The ring must
+/// hold no point repeated in a row (withoutRepeatedPoints): its first two
+/// points are then distinct and define the line.
 auto
 isCollinear(const LineString &ring) -> bool
 {
-  const Kernel::Point_3 first       = ring.pointN(0).toPoint_3();
-  std::size_t           secondIndex = 1;
-  while (secondIndex < ring.numPoints() &&
-         ring.pointN(secondIndex).toPoint_3() == first) {
-    ++secondIndex;
-  }
-  if (secondIndex == ring.numPoints()) {
-    return true;
-  }
-  const Kernel::Point_3 second = ring.pointN(secondIndex).toPoint_3();
-  for (std::size_t j = secondIndex + 1; j < ring.numPoints(); ++j) {
+  const Kernel::Point_3 first  = ring.pointN(0).toPoint_3();
+  const Kernel::Point_3 second = ring.pointN(1).toPoint_3();
+  for (std::size_t j = 2; j < ring.numPoints(); ++j) {
     if (!CGAL::collinear(first, second, ring.pointN(j).toPoint_3())) {
       return false;
     }
