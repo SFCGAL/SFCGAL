@@ -48,6 +48,15 @@ We use the linter [commitizen](https://github.com/commitizen-tools/commitizen) w
 
 The commit message writing process can be guided by using `cz commit` instead of `git commit`.
 
+### CI in a fork
+
+The pipelines of a fork leave out the macOS, Homebrew and Sonar jobs, which need resources that a fork may not have. To add them, set these variables in the CI/CD settings of the fork:
+
+- `SFCGAL_FORK_MACOS=1` adds the macOS and Homebrew jobs. The fork needs access to the GitLab hosted macOS runners (Premium or Ultimate tier).
+- `SONAR_HOST_URL` adds the Sonar jobs. The analysis also needs `SONAR_TOKEN`, and the key and organization of your own Sonar project in `sonar-project.properties`.
+
+A variable marked as protected is not passed to pipelines of unprotected branches.
+
 ### Code of Conduct
 
 By participating in this project, you agree to abide by our [Code of Conduct](./CODE_OF_CONDUCT.md). Please be respectful and considerate in your interactions with others.

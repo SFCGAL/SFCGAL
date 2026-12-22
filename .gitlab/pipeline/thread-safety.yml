@@ -1,5 +1,7 @@
 thread_safety:
   stage: plateform-build-test
+  # The Debug build and the tests take over an hour on hosted runners.
+  timeout: 2h
   variables:
     TSAN_OPTIONS: "log_path=tsan"
   image: fedora:44
