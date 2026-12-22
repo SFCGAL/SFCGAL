@@ -306,7 +306,7 @@ public:
         BOOST_THROW_EXCEPTION(
             Exception("When trying to build a CGAL::Polyhedron_3 from a "
                       "TriangulatedSurface: bad orientation for " +
-                      surf.geometryN(i).asText() +
+                      surf.patchN(i).asText() +
                       " consider using ConsistentOrientationBuilder first"));
       }
 
