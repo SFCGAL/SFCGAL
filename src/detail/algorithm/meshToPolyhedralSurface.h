@@ -10,6 +10,9 @@
 
 #include <CGAL/boost/graph/Face_filtered_graph.h>
 
+#include <unordered_set>
+#include <vector>
+
 namespace SFCGAL::detail::algorithm {
 
 // ----------------------------------------------------------------------------------
@@ -24,6 +27,10 @@ using FaceIndex = typename boost::graph_traits<MeshType>::face_descriptor;
 template <typename MeshType>
 using HalfedgeIndex =
     typename boost::graph_traits<MeshType>::halfedge_descriptor;
+
+template <typename MeshType>
+using VertexSet = std::unordered_set<
+    typename boost::graph_traits<MeshType>::vertex_descriptor>;
 
 /// @} end of private section
 
@@ -51,6 +58,27 @@ groupCoplanarFaces(const MeshType   &mesh,
     -> std::vector<std::vector<FaceIndex<MeshType>>>;
 
 /**
+ * Finds the vertices that merging the face groups makes redundant.
+ *
+ * Such a vertex lies strictly inside a straight border between two groups and
+ * touches no other group. Both groups drop it together, so the merged surface
+ * stays closed. Keeping it is harmful: rounding the coordinates moves it off
+ * the border, and the merged patches are then no longer planar.
+ *
+ * @param mesh    The input surface mesh.
+ * @param groups  The face groups returned by groupCoplanarFaces.
+ *
+ * @return The redundant vertices. Vertices on an open border are never part of
+ * it.
+ */
+template <typename MeshType>
+auto
+findRedundantVertices(
+    const MeshType                                      &mesh,
+    const std::vector<std::vector<FaceIndex<MeshType>>> &groups)
+    -> VertexSet<MeshType>;
+
+/**
  * Builds a polygonal ring from a face and computes its oriented area.
  *
  * This function extracts the vertices of a face from a filtered mesh and
@@ -61,6 +89,7 @@ groupCoplanarFaces(const MeshType   &mesh,
  * face.
  * @param ringIdx       The halfedge index identifying the face to process.
  * @param faceNormal    The normal vector of the face, used for orientation.
+ * @param skipped       Vertices left out of the ring.
  * @param ring          Output LineString that will be filled with the face
  * vertices in order and closed at the end.
  *
@@ -72,7 +101,8 @@ auto
 createRing(const MeshType                            &mesh,
            const CGAL::Face_filtered_graph<MeshType> &filteredMesh,
            const HalfedgeIndex<MeshType>             &ringIdx,
-           const Kernel::Vector_3 &faceNormal, LineString &ring) -> Kernel::FT;
+           const Kernel::Vector_3                    &faceNormal,
+           const VertexSet<MeshType> &skipped, LineString &ring) -> Kernel::FT;
 
 } // namespace SFCGAL::detail::algorithm
 

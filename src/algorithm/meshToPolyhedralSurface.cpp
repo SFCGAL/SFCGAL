@@ -48,6 +48,8 @@ meshToPolyhedralSurfaceImpl(const MeshType &mesh, const Kernel::FT &epsAngle,
   // extract planar surfaces from the mesh
   std::vector<std::vector<FaceIndex<MeshType>>> coplanarGroups =
       detail::algorithm::groupCoplanarFaces<MeshType>(mesh, epsAngle, epsDist);
+  const auto redundant =
+      detail::algorithm::findRedundantVertices<MeshType>(mesh, coplanarGroups);
 
   // Extract the vertices of a face, constructs the corresponding ring,
   // and computes its signed area projected onto the face normal.
@@ -78,7 +80,8 @@ meshToPolyhedralSurfaceImpl(const MeshType &mesh, const Kernel::FT &epsAngle,
     if (cyclesIdx.size() == 1) {
       LineString       exteriorRing;
       const Kernel::FT signedArea = detail::algorithm::createRing<MeshType>(
-          mesh, filteredMesh, cyclesIdx[0], faceNormal, exteriorRing);
+          mesh, filteredMesh, cyclesIdx[0], faceNormal, redundant,
+          exteriorRing);
       if (signedArea < Kernel::FT(0)) {
         exteriorRing.reverse();
       }
@@ -93,7 +96,7 @@ meshToPolyhedralSurfaceImpl(const MeshType &mesh, const Kernel::FT &epsAngle,
       for (const auto &cycleHalfedge : cyclesIdx) {
         LineString       ring;
         const Kernel::FT signedArea = detail::algorithm::createRing<MeshType>(
-            mesh, filteredMesh, cycleHalfedge, faceNormal, ring);
+            mesh, filteredMesh, cycleHalfedge, faceNormal, redundant, ring);
         rings.emplace_back(ring, signedArea);
       }
 

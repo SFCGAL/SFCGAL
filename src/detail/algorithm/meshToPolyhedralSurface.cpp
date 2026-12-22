@@ -5,6 +5,7 @@
 
 #include <CGAL/Dynamic_property_map.h>
 #include <CGAL/Polygon_mesh_processing/compute_normal.h>
+#include <CGAL/boost/graph/iterator.h>
 
 #include <algorithm>
 
@@ -142,14 +143,64 @@ groupCoplanarFaces(const MeshType &mesh, const Kernel::FT &epsAngle,
 
 template <typename MeshType>
 auto
+findRedundantVertices(
+    const MeshType                                      &mesh,
+    const std::vector<std::vector<FaceIndex<MeshType>>> &groups)
+    -> VertexSet<MeshType>
+{
+  auto groupIds = get(CGAL::dynamic_face_property_t<std::size_t>(), mesh);
+  for (std::size_t i = 0; i < groups.size(); ++i) {
+    for (const auto &groupFace : groups[i]) {
+      put(groupIds, groupFace, i);
+    }
+  }
+
+  const auto points   = get(CGAL::vertex_point, mesh);
+  const auto nullFace = boost::graph_traits<MeshType>::null_face();
+
+  VertexSet<MeshType> result;
+  for (const auto &vertex : vertices(mesh)) {
+    // Other ends of the edges that separate two groups around the vertex
+    std::vector<Point_3> ends;
+    bool                 onBorder = false;
+    for (const auto &hedge : CGAL::halfedges_around_target(vertex, mesh)) {
+      const auto face1 = face(hedge, mesh);
+      const auto face2 = face(opposite(hedge, mesh), mesh);
+      if (face1 == nullFace || face2 == nullFace) {
+        onBorder = true;
+        break;
+      }
+      if (get(groupIds, face1) != get(groupIds, face2)) {
+        ends.push_back(get(points, source(hedge, mesh)));
+      }
+    }
+    if (onBorder || ends.size() != 2) {
+      continue;
+    }
+
+    const Point_3 point = get(points, vertex);
+    if (CGAL::collinear(ends[0], point, ends[1]) &&
+        CGAL::collinear_are_strictly_ordered_along_line(ends[0], point,
+                                                        ends[1])) {
+      result.insert(vertex);
+    }
+  }
+  return result;
+}
+
+template <typename MeshType>
+auto
 createRing(const MeshType                            &mesh,
            const CGAL::Face_filtered_graph<MeshType> &filteredMesh,
            const HalfedgeIndex<MeshType>             &ringIdx,
-           const Kernel::Vector_3 &faceNormal, LineString &ring) -> Kernel::FT
+           const Kernel::Vector_3                    &faceNormal,
+           const VertexSet<MeshType> &skipped, LineString &ring) -> Kernel::FT
 {
   for (const VertexIndex<MeshType> vertex :
        vertices_around_face(ringIdx, filteredMesh)) {
-    ring.addPoint(Point(get(CGAL::vertex_point, mesh, vertex)));
+    if (!skipped.contains(vertex)) {
+      ring.addPoint(Point(get(CGAL::vertex_point, mesh, vertex)));
+    }
   }
 
   Vector_3          sum        = CGAL::NULL_VECTOR;
@@ -183,24 +234,41 @@ template std::vector<
 groupCoplanarFaces<Surface_mesh_3>(const Surface_mesh_3 &, const Kernel::FT &,
                                    const Kernel::FT &);
 
+template VertexSet<Polyhedron_3>
+findRedundantVertices<Polyhedron_3>(
+    const Polyhedron_3 &,
+    const std::vector<std::vector<FaceIndex<Polyhedron_3>>> &);
+
 template Kernel::FT
 createRing<Polyhedron_3>(const Polyhedron_3 &,
                          const CGAL::Face_filtered_graph<Polyhedron_3> &,
                          const HalfedgeIndex<Polyhedron_3> &,
-                         const Kernel::Vector_3 &, LineString &);
+                         const Kernel::Vector_3 &,
+                         const VertexSet<Polyhedron_3> &, LineString &);
+
+template VertexSet<detail::MarkedPolyhedron>
+findRedundantVertices<detail::MarkedPolyhedron>(
+    const detail::MarkedPolyhedron &,
+    const std::vector<std::vector<FaceIndex<detail::MarkedPolyhedron>>> &);
 
 template Kernel::FT
 createRing<detail::MarkedPolyhedron>(
     const detail::MarkedPolyhedron &,
     const CGAL::Face_filtered_graph<detail::MarkedPolyhedron> &,
     const HalfedgeIndex<detail::MarkedPolyhedron> &, const Kernel::Vector_3 &,
-    LineString &);
+    const VertexSet<detail::MarkedPolyhedron> &, LineString &);
+
+template VertexSet<Surface_mesh_3>
+findRedundantVertices<Surface_mesh_3>(
+    const Surface_mesh_3 &,
+    const std::vector<std::vector<FaceIndex<Surface_mesh_3>>> &);
 
 template Kernel::FT
 createRing<Surface_mesh_3>(const Surface_mesh_3 &,
                            const CGAL::Face_filtered_graph<Surface_mesh_3> &,
                            const HalfedgeIndex<Surface_mesh_3> &,
-                           const Kernel::Vector_3 &, LineString &);
+                           const Kernel::Vector_3 &,
+                           const VertexSet<Surface_mesh_3> &, LineString &);
 #endif
 
 } // namespace SFCGAL::detail::algorithm

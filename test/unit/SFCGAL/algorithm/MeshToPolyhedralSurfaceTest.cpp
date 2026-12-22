@@ -9,6 +9,7 @@
 #include "SFCGAL/algorithm/meshToPolyhedralSurface.h"
 #include "SFCGAL/numeric.h"
 
+#include <CGAL/Polygon_mesh_processing/corefinement.h>
 #include <CGAL/Polygon_mesh_processing/triangulate_faces.h>
 #include <CGAL/boost/graph/Euler_operations.h>
 #include <CGAL/boost/graph/generators.h>
@@ -118,6 +119,38 @@ BOOST_AUTO_TEST_CASE(testPolyhedronsAreGroupedUpToTheirBorder)
       algorithm::meshToPolyhedralSurface(openBox<detail::MarkedPolyhedron>());
   BOOST_CHECK_EQUAL(marked->numPatches(), 5U);
   BOOST_CHECK(algorithm::isValid(*marked));
+}
+
+/**
+ * The union of two cubes side by side is a box: the four vertices left in the
+ * middle of its long edges are redundant, each patch comes back with four
+ * points.
+ */
+BOOST_AUTO_TEST_CASE(testVerticesInsideAStraightBorderAreDropped)
+{
+  const auto cube = [](int x) -> Surface_mesh_3 {
+    Surface_mesh_3 mesh;
+    CGAL::make_hexahedron(Point_3(x, 0, 0), Point_3(x + 1, 0, 0),
+                          Point_3(x + 1, 1, 0), Point_3(x, 1, 0),
+                          Point_3(x, 1, 1), Point_3(x, 0, 1),
+                          Point_3(x + 1, 0, 1), Point_3(x + 1, 1, 1), mesh);
+    CGAL::Polygon_mesh_processing::triangulate_faces(mesh);
+    return mesh;
+  };
+  Surface_mesh_3 left  = cube(0);
+  Surface_mesh_3 right = cube(1);
+  Surface_mesh_3 box;
+  BOOST_REQUIRE(CGAL::Polygon_mesh_processing::corefine_and_compute_union(
+      left, right, box));
+
+  std::unique_ptr<PolyhedralSurface> const surface =
+      algorithm::meshToPolyhedralSurface(box);
+  BOOST_REQUIRE_EQUAL(surface->numPatches(), 6U);
+  for (std::size_t i = 0; i < surface->numPatches(); ++i) {
+    // the first point is repeated at the end
+    BOOST_CHECK_EQUAL(surface->patchN(i).exteriorRing().numPoints(), 5U);
+  }
+  BOOST_CHECK(algorithm::isValid(*surface));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
