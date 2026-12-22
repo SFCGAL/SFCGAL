@@ -12,6 +12,7 @@
 #include "SFCGAL/algorithm/difference.h"
 #include "SFCGAL/algorithm/intersection.h"
 #include "SFCGAL/algorithm/isValid.h"
+#include "SFCGAL/algorithm/rotate.h"
 #include "SFCGAL/algorithm/union.h"
 #include "SFCGAL/algorithm/volume.h"
 #include "SFCGAL/detail/algorithm/collapseSlivers.h"
@@ -172,6 +173,61 @@ BOOST_AUTO_TEST_CASE(testDifferenceCleansItsOwnSlivers)
                     expected, 1e-6);
   BOOST_CHECK_GT(shortestEdge(result->as<Solid>()), 1e-9);
   BOOST_CHECK(algorithm::isValid(*result));
+}
+
+/**
+ * A boolean result is not triangulated: the difference of two coaxial
+ * cylinders of 32 segments has 32 outer faces, 32 inner faces and two rings.
+ * It can be meshed again, and rounding it keeps it valid.
+ */
+BOOST_AUTO_TEST_CASE(testDifferenceIsNotTriangulated)
+{
+  std::unique_ptr<Geometry> outer(
+      Cylinder(100.0, 30.0).generatePolyhedralSurface().clone());
+  std::unique_ptr<Geometry> inner(
+      Cylinder(70.0, 30.0).generatePolyhedralSurface().clone());
+  outer->round(1000000);
+  inner->round(1000000);
+
+  std::unique_ptr<Geometry> ring =
+      algorithm::difference3D(Solid(outer->as<PolyhedralSurface>()),
+                              Solid(inner->as<PolyhedralSurface>()));
+  BOOST_REQUIRE(ring->geometryTypeId() == TYPE_SOLID);
+  const PolyhedralSurface &shell = ring->as<Solid>().exteriorShell();
+  BOOST_CHECK_EQUAL(shell.numPatches(), 66U);
+  BOOST_CHECK(algorithm::isValid(*ring));
+  BOOST_CHECK(shell.toPolyhedron_3<detail::MarkedPolyhedron>()->is_closed());
+
+  ring->round(1000000);
+  BOOST_CHECK(algorithm::isValid(*ring));
+}
+
+/**
+ * The faces of tilted cylinders rounded to nine decimals are only nearly
+ * coplanar. Merging them all gives patches that cannot be triangulated back
+ * into the shell: the boolean falls back on the faces that are exactly
+ * coplanar, and its result can still be used.
+ */
+BOOST_AUTO_TEST_CASE(testDifferenceOfTiltedSolidsCanBeReused)
+{
+  const auto tiltedCylinder = [](double radius) -> Solid {
+    Solid solid(Cylinder(radius, 6.0, 8).generatePolyhedralSurface());
+    algorithm::rotateX(solid, 0.3);
+    solid.round(1000000000L);
+    return solid;
+  };
+
+  std::unique_ptr<Geometry> const ring =
+      algorithm::difference3D(tiltedCylinder(10.0), tiltedCylinder(4.0));
+  BOOST_REQUIRE(ring->geometryTypeId() == TYPE_SOLID);
+  BOOST_CHECK(algorithm::isValid(*ring));
+
+  const PolyhedralSurface &shell = ring->as<Solid>().exteriorShell();
+  std::unique_ptr<detail::MarkedPolyhedron> mesh;
+  BOOST_REQUIRE_NO_THROW(mesh =
+                             shell.toPolyhedron_3<detail::MarkedPolyhedron>());
+  BOOST_CHECK(mesh->is_closed());
+  BOOST_CHECK_LT(shell.numPatches(), mesh->size_of_facets());
 }
 
 /// A mesh free of slivers is left alone: same faces, same vertex positions.

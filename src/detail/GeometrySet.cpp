@@ -21,6 +21,7 @@
 #include "SFCGAL/Triangle.h"
 #include "SFCGAL/TriangulatedSurface.h"
 #include "SFCGAL/detail/TypeForDimension.h"
+#include "SFCGAL/detail/algorithm/mergeCoplanarFaces.h"
 
 #include "SFCGAL/algorithm/connection.h"
 #include "SFCGAL/algorithm/covers.h"
@@ -931,12 +932,7 @@ recompose_volumes(const GeometrySet<3>::VolumeCollection &volumes,
       }
     } else {
 
-      // Keep the triangulation: a boolean operation emits vertices that are
-      // only nearly distinct, and merging the coplanar faces around them
-      // produces rings carrying collinear vertices that
-      // TriangulatedSurface::toPolyhedron_3 rejects.
-      auto shell =
-          std::make_unique<PolyhedralSurface>(volume.primitive(), false);
+      auto shell = detail::algorithm::mergeCoplanarFaces(volume.primitive());
       // TODO: test open / closed
       output.push_back(std::make_unique<Solid>(std::move(shell)));
     }
