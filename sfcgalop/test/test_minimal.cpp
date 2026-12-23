@@ -17,6 +17,7 @@
 #include <SFCGAL/LineString.h>
 #include <SFCGAL/Point.h>
 #include <SFCGAL/Polygon.h>
+#include <SFCGAL/PolyhedralSurface.h>
 
 #include <sstream>
 
@@ -163,6 +164,24 @@ BOOST_AUTO_TEST_CASE(test_centroid_3d)
   auto result =
       Operations::execute_operation("centroid_3d", "", geom.get(), nullptr);
   BOOST_CHECK(result.has_value());
+}
+
+/// @brief Test the merge of the coplanar faces of a triangulated surface
+BOOST_AUTO_TEST_CASE(test_merge_coplanar_faces)
+{
+  auto geom = load_geometry(
+      "TIN Z (((0 0 0,1 0 0,1 1 0,0 0 0)),((0 0 0,1 1 0,0 1 0,0 0 0)))");
+  auto result = Operations::execute_operation("merge_coplanar_faces", "",
+                                              geom.get(), nullptr);
+  if (!result.has_value()) {
+    BOOST_FAIL("merge_coplanar_faces returned an empty result");
+    return;
+  }
+
+  const auto &merged =
+      std::get<std::unique_ptr<SFCGAL::Geometry>>(result.value());
+  BOOST_REQUIRE(merged->geometryTypeId() == SFCGAL::TYPE_POLYHEDRALSURFACE);
+  BOOST_CHECK_EQUAL(merged->as<SFCGAL::PolyhedralSurface>().numPatches(), 1U);
 }
 
 /// @brief Test geometry validity checking

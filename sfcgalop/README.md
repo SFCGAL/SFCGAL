@@ -213,6 +213,7 @@ Use `sfcgalop --list` to list all operations
 │ ▶ Processing                         │              │          │                                                                  │
 │   chamfer                            │ B            │          │ Apply a chamfer or fillet operation to a solid along an edge     │
 │   eliminate_slivers                  │ A            │ G        │ Collapse the sliver faces of a volumic geometry                  │
+│   merge_coplanar_faces               │ A            │ G        │ Merge the adjacent coplanar faces of a volumic geometry          │
 │                                      │              │          │                                                                  │
 │ ▶ Boolean Operations                 │              │          │                                                                  │
 │   difference                         │ A, B         │ G        │ Compute geometry A minus geometry B                              │

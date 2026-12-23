@@ -4,11 +4,13 @@
 #include "operations_processing.hpp"
 #include "SFCGAL/algorithm/Chamfer.h"
 #include "SFCGAL/algorithm/eliminateSlivers.h"
+#include "SFCGAL/algorithm/mergeCoplanarFaces.h"
 
 #include "SFCGAL/Geometry.h"
 
 namespace Operations {
 
+// NOLINTBEGIN(readability-function-cognitive-complexity)
 auto
 get_operations_processing() -> const std::vector<Operation> &
 {
@@ -109,9 +111,33 @@ get_operations_processing() -> const std::vector<Operation> &
            std::cerr << "eliminate_slivers error: " << e.what() << "\n";
            return std::nullopt;
          }
+       }},
+
+      {.name        = "merge_coplanar_faces",
+       .category    = "Processing",
+       .description = "Merge the adjacent coplanar faces of a volumic geometry",
+       .requires_b  = false,
+       .param_help =
+           "The shape is unchanged. This undoes the triangulation of a solid "
+           "or of a surface, for instance one read from an OBJ file. A TIN "
+           "comes back as a POLYHEDRALSURFACE.\n\n"
+           "Examples:\n"
+           "  sfcgalop -a \"SOLID Z (...)\" merge_coplanar_faces\n"
+           "  sfcgalop -a mesh.obj merge_coplanar_faces",
+       .input  = "A",
+       .output = "G",
+       .func   = [](const std::string &, const SFCGAL::Geometry *geom_a,
+                  const SFCGAL::Geometry *) -> std::optional<OperationResult> {
+         try {
+           return SFCGAL::algorithm::mergeCoplanarFaces(*geom_a);
+         } catch (const std::exception &e) {
+           std::cerr << "merge_coplanar_faces error: " << e.what() << "\n";
+           return std::nullopt;
+         }
        }}};
 
   return operations_processing;
 }
+// NOLINTEND(readability-function-cognitive-complexity)
 
 } // namespace Operations
