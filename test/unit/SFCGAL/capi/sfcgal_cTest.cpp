@@ -2860,6 +2860,51 @@ BOOST_AUTO_TEST_CASE(testEliminateSlivers)
   BOOST_CHECK(hasError);
 }
 
+BOOST_AUTO_TEST_CASE(testMergeCoplanarFaces)
+{
+  sfcgal_set_error_handlers(printf, on_error);
+
+  // Two triangles of the same plane become one square
+  std::unique_ptr<Geometry> tin(
+      io::readWkt("TIN Z (((0 0 0,1 0 0,1 1 0,0 0 0)),"
+                  "((0 0 0,1 1 0,0 1 0,0 0 0)))"));
+
+  hasError                  = false;
+  sfcgal_geometry_t *merged = sfcgal_geometry_merge_coplanar_faces(tin.get());
+  BOOST_CHECK(!hasError);
+  BOOST_REQUIRE(merged != nullptr);
+  BOOST_CHECK_EQUAL(sfcgal_geometry_type_id(merged),
+                    SFCGAL_TYPE_POLYHEDRALSURFACE);
+  BOOST_CHECK_EQUAL(sfcgal_polyhedral_surface_num_patches(merged), 1);
+  BOOST_CHECK_EQUAL(sfcgal_geometry_is_valid(merged), 1);
+  sfcgal_geometry_delete(merged);
+
+  // The input is left untouched
+  BOOST_CHECK_EQUAL(sfcgal_triangulated_surface_num_patches(tin.get()), 2);
+
+  // An unsupported type comes back unchanged
+  std::unique_ptr<Geometry> point(io::readWkt("POINT Z (1 2 3)"));
+  hasError                = false;
+  sfcgal_geometry_t *same = sfcgal_geometry_merge_coplanar_faces(point.get());
+  BOOST_CHECK(!hasError);
+  BOOST_REQUIRE(same != nullptr);
+  BOOST_CHECK_EQUAL(sfcgal_geometry_is_equals(same, point.get()), 1);
+  sfcgal_geometry_delete(same);
+
+  // A null geometry and an invalid shell report an error
+  hasError = false;
+  BOOST_CHECK(sfcgal_geometry_merge_coplanar_faces(nullptr) == nullptr);
+  BOOST_CHECK(hasError);
+
+  std::unique_ptr<Geometry> disconnected(
+      io::readWkt("POLYHEDRALSURFACE Z (((0 0 0,0 1 0,1 1 0,1 0 0,0 0 0)),"
+                  "((0 0 1,1 0 1,1 1 1,0 1 1,0 0 1)))"));
+  hasError = false;
+  BOOST_CHECK(sfcgal_geometry_merge_coplanar_faces(disconnected.get()) ==
+              nullptr);
+  BOOST_CHECK(hasError);
+}
+
 BOOST_AUTO_TEST_CASE(testMinkowskiSum3D)
 {
   sfcgal_set_error_handlers(printf, on_error);

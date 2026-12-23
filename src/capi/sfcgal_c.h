@@ -1861,6 +1861,22 @@ sfcgal_geometry_eliminate_slivers(const sfcgal_geometry_t *geom,
                                   double                   max_edge_length);
 
 /**
+ * Merges the adjacent coplanar faces of a volumic geometry.
+ *
+ * Supports Solid, PolyhedralSurface, TriangulatedSurface, and collections of
+ * them. Any other geometry is returned unchanged. A TriangulatedSurface is
+ * returned as a PolyhedralSurface. M coordinates are dropped.
+ *
+ * @param geom The geometry whose faces are merged
+ * @return A merged geometry, or NULL when @p geom is NULL.
+ * @post The returned geometry must be deallocated by the caller with
+ * sfcgal_geometry_delete()
+ * @ingroup capi
+ */
+SFCGAL_API sfcgal_geometry_t *
+sfcgal_geometry_merge_coplanar_faces(const sfcgal_geometry_t *geom);
+
+/**
  * Returns the 3D minkowski sum geom1 + geom2
  *
  * The Minkowski sum of two point sets A and B is defined as:

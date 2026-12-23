@@ -67,6 +67,7 @@
 #include "SFCGAL/algorithm/isValid.h"
 #include "SFCGAL/algorithm/length.h"
 #include "SFCGAL/algorithm/lineSubstring.h"
+#include "SFCGAL/algorithm/mergeCoplanarFaces.h"
 #include "SFCGAL/algorithm/minkowskiSum.h"
 #include "SFCGAL/algorithm/minkowskiSum3D.h"
 #include "SFCGAL/algorithm/offset.h"
@@ -1733,6 +1734,27 @@ sfcgal_geometry_eliminate_slivers(const sfcgal_geometry_t *geom,
     return nullptr;
   }
   return result.release();
+}
+
+extern "C" auto
+sfcgal_geometry_merge_coplanar_faces(const sfcgal_geometry_t *geom)
+    -> sfcgal_geometry_t *
+{
+  if (geom == nullptr) {
+    SFCGAL_ERROR("%s", "sfcgal_geometry_merge_coplanar_faces: null geometry");
+    return nullptr;
+  }
+
+  const auto *geometry = reinterpret_cast<const SFCGAL::Geometry *>(geom);
+  std::unique_ptr<SFCGAL::Geometry> merged;
+
+  try {
+    merged = SFCGAL::algorithm::mergeCoplanarFaces(*geometry);
+  } catch (std::exception &e) {
+    SFCGAL_ERROR("%s", e.what());
+    return nullptr;
+  }
+  return merged.release();
 }
 
 extern "C" auto
