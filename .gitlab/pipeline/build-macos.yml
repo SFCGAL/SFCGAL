@@ -40,8 +40,6 @@ homebrew:generate:
   needs:
     - job: build:macos_clang
       artifacts: true
-  variables:
-    SFCGAL_VERSION: "3.0.0"
   rules:
     # in a fork without macOS runner
     - if: $CI_PROJECT_PATH != "sfcgal/SFCGAL" && $SFCGAL_FORK_MACOS != "1"
@@ -58,7 +56,7 @@ homebrew:generate:
   script:
     # on a tag, use the tag, otherwise latest
     - TAG_VERSION="${CI_COMMIT_TAG#v}"
-    - .gitlab/generate-homebrew.sh "${CI_PROJECT_DIR}/install" "${TAG_VERSION:-$SFCGAL_VERSION}" "${TAG_VERSION:-latest}"
+    - .gitlab/generate-homebrew.sh "${CI_PROJECT_DIR}/install" "${TAG_VERSION:-latest}"
   artifacts:
     paths:
       - sfcgal-*.tar.gz
