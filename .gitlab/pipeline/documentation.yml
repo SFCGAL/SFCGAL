@@ -6,6 +6,7 @@ doc:build:
       changes:
         - "**/*.{c,h,cpp,hpp}"
         - "website/**/*"
+        - "CHANGELOG.md"
         - ".gitlab-ci.yml"
     # on a MR if previous jobs are successful
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
@@ -13,6 +14,7 @@ doc:build:
       changes:
         - "**/*.{c,h,cpp,hpp}"
         - "website/**/*"
+        - "CHANGELOG.md"
         - ".gitlab-ci.yml"
   dependencies: []
   needs: []
@@ -40,6 +42,7 @@ doc:pages:
       changes:
         - "**/*.{c,h,cpp,hpp}"
         - "website/**/*"
+        - "CHANGELOG.md"
         - ".gitlab-ci.yml"
     # on a MR if previous jobs are successful
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
@@ -47,6 +50,7 @@ doc:pages:
       changes:
         - "**/*.{c,h,cpp,hpp}"
         - "website/**/*"
+        - "CHANGELOG.md"
         - ".gitlab-ci.yml"
   needs:
     - job: doc:build
