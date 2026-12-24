@@ -8,6 +8,7 @@ doc:build:
         - "website/**/*"
         - "CHANGELOG.md"
         - ".gitlab-ci.yml"
+        - ".gitlab/pipeline/documentation.yml"
     # on a MR if previous jobs are successful
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
       when: manual
@@ -16,6 +17,7 @@ doc:build:
         - "website/**/*"
         - "CHANGELOG.md"
         - ".gitlab-ci.yml"
+        - ".gitlab/pipeline/documentation.yml"
   dependencies: []
   needs: []
   before_script:
@@ -44,6 +46,7 @@ doc:pages:
         - "website/**/*"
         - "CHANGELOG.md"
         - ".gitlab-ci.yml"
+        - ".gitlab/pipeline/documentation.yml"
     # on a MR if previous jobs are successful
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
       when: manual
@@ -52,6 +55,7 @@ doc:pages:
         - "website/**/*"
         - "CHANGELOG.md"
         - ".gitlab-ci.yml"
+        - ".gitlab/pipeline/documentation.yml"
   needs:
     - job: doc:build
       artifacts: true
