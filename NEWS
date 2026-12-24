@@ -1,3 +1,20 @@
+2.3.1 (2026-12-24):
+   ### Bug Fixes
+   - !775 Center cone and cylinder around origin (Jean Felder)
+   - !788 Fix comparison and equality operator when geometry is measured (Jean Felder)
+   - !798 Fix equality algorithm (Jean Felder)
+   - !816 sfcgalop: Allow precision -1 to export WKT with Fraction (Loïc Bartoletti)
+   - !841 Replace deprecated CGAL::iformat() (Jean Felder)
+   - !842 straightSkeleton: Fix custom weights case (Jean Felder)
+   - !849 Fix tolerance handling in validity and coplanarity checks (Loïc Bartoletti)
+   - !850 Fix skillion roof on concave footprints (Jean Felder)
+   - !858 Make weightedCentroidLambda internal (Jean Felder)
+   - !861 Fix compilation with boost 1.93 (Jean Felder)
+   - !863 meshToPolyhedralSurface: Drop unused typename (Jean Felder)
+   - !866 geometry: Do not export the inline geom_unique_ptr_as (compilation issue on windows) (Loïc Bartoletti)
+   - !869 triangulatedsurface: Fix patchN call in Triangulated2Polyhedron() (Jean Felder)
+   - !871 misc chamfer fixes (Loïc Bartoletti)
+
 2.3.0 (2026-06-12):
     ### New Features
     - !540: feat(IsClosed): Add IsClosed function (Loïc Bartoletti)

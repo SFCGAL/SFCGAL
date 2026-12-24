@@ -1,3 +1,63 @@
+# Changelog SFCGAL 2.3.1 (2026-12-24)
+
+SFCGAL 2.3.1 is a bug fix release for the 2.3 series.
+
+## Geometries
+
+### Primitives
+
+Cylinders and cones are now centered around the origin ([!775](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/775)).
+
+### Triangulated surface
+
+Fix the `patchN` call in `Triangulated2Polyhedron()` ([!869](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/869)).
+
+
+## CLI sfcgalop
+
+`sfcgalop` now accepts a precision of `-1` to export WKT with fractions ([!816](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/816)).
+
+
+## Algorithms
+
+### Chamfer/fillet
+
+Miscellaneous chamfer fixes ([!871](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/871)).
+
+### Equality
+
+- Fix the comparison and equality operators when the geometry is measured ([!788](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/788))
+- Fix the equality algorithm ([!798](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/798))
+
+### Roof / straight skeleton
+
+- Fix the custom weights case in `straightSkeleton` ([!842](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/842))
+- Fix skillion roof generation on concave footprints ([!850](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/850))
+
+### Tolerance
+
+- Fix tolerance handling in validity and coplanarity checks
+
+## Chores
+
+### CGAL support
+
+Replace the deprecated `CGAL::iformat()` ([!841](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/841)).
+
+### Compilation
+
+- Fix compilation with Boost 1.93 ([!861](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/861))
+- Fix a compilation issue on Windows: the inline `geom_unique_ptr_as` is no longer exported ([!866](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/866))
+
+### Code cleanup
+
+- Make `weightedCentroidLambda` internal ([!858](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/858))
+- Drop an unused typename in `meshToPolyhedralSurface` ([!863](https://gitlab.com/sfcgal/SFCGAL/-/merge_requests/863))
+
+
+Contributors: Loïc Bartoletti, Jean Felder
+For the full list of changes, see the NEWS file or the revision comparison: https://gitlab.com/sfcgal/SFCGAL/-/compare/v2.3.0...v2.3.1
+
 # Changelog SFCGAL 2.3.0 (2026-06-12)
 
 ## Geometries
