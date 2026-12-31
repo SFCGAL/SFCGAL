@@ -454,6 +454,15 @@ endif()
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sfcgal-config.in ${CMAKE_CURRENT_BINARY_DIR}/sfcgal-config @ONLY)
 install( PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/sfcgal-config DESTINATION bin )
 
+set( SFCGAL_PC_LIBS_PRIVATE "" )
+if( SFCGAL_USE_STATIC_LIBS )
+  set( SFCGAL_PC_LIBS_PRIVATE "-lboost_thread -lboost_serialization" )
+  if( CGAL_WITH_GMPXX OR CGAL_USE_GMPXX )
+    string( APPEND SFCGAL_PC_LIBS_PRIVATE " -lgmpxx" )
+  endif()
+  string( APPEND SFCGAL_PC_LIBS_PRIVATE " -lmpfr -lgmp" )
+endif()
+
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sfcgal.pc.in ${CMAKE_CURRENT_BINARY_DIR}/sfcgal.pc @ONLY)
 install( FILES ${CMAKE_CURRENT_BINARY_DIR}/sfcgal.pc DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
 

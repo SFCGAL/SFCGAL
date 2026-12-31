@@ -6,7 +6,13 @@ endif()
 
 include(CMakeFindDependencyMacro)
 
-find_dependency(Boost)
+if("@SFCGAL_USE_STATIC_LIBS@")
+  find_dependency(CGAL 6.0 COMPONENTS Core)
+  find_dependency(nlohmann_json 3.11)
+  find_dependency(Boost 1.69.0 COMPONENTS thread serialization)
+else()
+  find_dependency(Boost)
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/SFCGALTargets.cmake")
 

@@ -7,4 +7,5 @@ Name: sfcgal
 Description: A wrapper around CGAL that intents to implement 2D and 3D operations on OGC standards models
 Version: @SFCGAL_VERSION@
 Libs: -L${libdir} -l@SFCGAL_LIB_NAME@
+Libs.private: @SFCGAL_PC_LIBS_PRIVATE@
 Cflags: -I${includedir}

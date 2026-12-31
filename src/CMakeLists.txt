@@ -70,10 +70,11 @@ if( CGAL_USE_GMPXX )
   target_link_libraries( SFCGAL PRIVATE gmpxx)
 endif()
 
-target_link_libraries( SFCGAL PRIVATE "${Boost_LIBRARIES}" )
-set_target_properties(SFCGAL PROPERTIES
-  INTERFACE_LINK_LIBRARIES ""
-)
+target_link_libraries(SFCGAL PRIVATE Boost::thread Boost::serialization)
+# A static library must export its dependencies to its consumers
+if( NOT SFCGAL_USE_STATIC_LIBS )
+  set_target_properties(SFCGAL PROPERTIES INTERFACE_LINK_LIBRARIES "")
+endif()
 
 if ( ${Use_precompiled_headers} )
   if(PCHSupport_FOUND)
