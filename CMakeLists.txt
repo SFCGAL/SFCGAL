@@ -380,6 +380,7 @@ SET(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 #-- generate library headers
 configure_file( ${CMAKE_SOURCE_DIR}/src/config.h.cmake include/SFCGAL/config.h )
+configure_file( ${CMAKE_SOURCE_DIR}/src/linkage.h.cmake include/SFCGAL/linkage.h )
 configure_file( ${CMAKE_SOURCE_DIR}/src/version.h.cmake include/SFCGAL/version.h )
 
 enable_testing()

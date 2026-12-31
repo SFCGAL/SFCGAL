@@ -6,6 +6,8 @@
 #ifndef SFCGAL_EXPORT_H_
 #define SFCGAL_EXPORT_H_
 
+#include "SFCGAL/linkage.h"
+
 //----- DLL MANAGEMENT ------------------
 
 #if defined(_MSC_VER) || defined(__CYGWIN__) || defined(__MINGW32__) ||        \
